@@ -4,12 +4,20 @@ The provider is chosen in one place: LLM_PROVIDER in .env ("gemini" or "ollama")
 Both return the model's raw text; asking for JSON and parsing it is agent.py's job.
 """
 
+import time
 from dataclasses import dataclass
 from typing import Literal, Protocol
 
 from app import config
 
 Role = Literal["user", "assistant"]
+
+# Seconds to wait before each retry of a temporary provider error.
+TRANSIENT_RETRY_WAITS = (2, 6)
+
+
+class ProviderBusyError(RuntimeError):
+    """The LLM provider is rate-limiting or overloaded; try again later."""
 
 
 @dataclass(frozen=True)
@@ -38,6 +46,23 @@ class GeminiLLM:
         self.name = f"Gemini · {model}"
 
     def complete(self, system: str, messages: list[Message], json_schema: dict) -> str:
+        from google.genai import errors
+
+        # 429 (rate limit) and 503 (overloaded) are usually gone within seconds on
+        # the free tier, so retry those a couple of times before giving up.
+        waits = (*TRANSIENT_RETRY_WAITS, None)  # None: last try, no more waiting
+        for wait in waits:
+            try:
+                return self._complete_once(system, messages, json_schema)
+            except errors.APIError as exc:
+                if exc.code not in (429, 503):
+                    raise
+                if wait is None:
+                    raise ProviderBusyError(f"Gemini is busy or rate-limited ({exc.code}).") from exc
+                time.sleep(wait)
+        raise AssertionError("unreachable")
+
+    def _complete_once(self, system: str, messages: list[Message], json_schema: dict) -> str:
         from google.genai import types
 
         contents = [
