@@ -12,11 +12,26 @@ from dotenv import load_dotenv
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 load_dotenv(PROJECT_ROOT / ".env")
 
-LLM_PROVIDER = os.getenv("LLM_PROVIDER", "gemini").strip().lower()
-GEMINI_API_KEY = os.getenv("GEMINI_API_KEY", "")
-GEMINI_MODEL = os.getenv("GEMINI_MODEL", "gemini-3.5-flash-lite")
-OLLAMA_MODEL = os.getenv("OLLAMA_MODEL", "qwen2.5-coder:7b")
-OLLAMA_HOST = os.getenv("OLLAMA_HOST", "http://localhost:11434")
+
+def _setting(name: str, default: str = "") -> str:
+    """Environment first; then Streamlit secrets, as a fallback in case the host
+    does not mirror them into the environment."""
+    value = os.getenv(name)
+    if value:
+        return value
+    try:
+        import streamlit as st
+
+        return str(st.secrets.get(name, default))
+    except Exception:  # no secrets file, or not running under Streamlit
+        return default
+
+
+LLM_PROVIDER = _setting("LLM_PROVIDER", "gemini").strip().lower()
+GEMINI_API_KEY = _setting("GEMINI_API_KEY")
+GEMINI_MODEL = _setting("GEMINI_MODEL", "gemini-3.5-flash-lite")
+OLLAMA_MODEL = _setting("OLLAMA_MODEL", "qwen2.5-coder:7b")
+OLLAMA_HOST = _setting("OLLAMA_HOST", "http://localhost:11434")
 
 # Questions one browser session may ask on the hosted demo (protects the API quota).
-MAX_QUESTIONS_PER_SESSION = int(os.getenv("MAX_QUESTIONS_PER_SESSION", "20"))
+MAX_QUESTIONS_PER_SESSION = int(_setting("MAX_QUESTIONS_PER_SESSION", "20"))
