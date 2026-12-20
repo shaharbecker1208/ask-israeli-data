@@ -27,15 +27,26 @@ def main() -> int:
     DEMO_DIR.mkdir(parents=True, exist_ok=True)
     DEMO_DB.unlink(missing_ok=True)
 
-    # Copying into a fresh file drops space left behind by earlier
-    # CREATE OR REPLACE runs, so the published file is as small as possible.
+    # The hosted app only queries the dbt marts (plus the ingest log for the
+    # "updated" date), so the raw and staging layers are left out. Copying into a
+    # fresh file also drops space left behind by earlier CREATE OR REPLACE runs.
     con = duckdb.connect(str(DEMO_DB))
     # ATTACH does not accept a bound parameter, so quote the path as a literal.
     src_path = str(WAREHOUSE_PATH).replace("'", "''")
     con.execute(f"ATTACH '{src_path}' AS src (READ_ONLY)")
-    con.execute(f"COPY FROM DATABASE src TO {DEMO_DB.stem}")
+    marts = [r[0] for r in con.execute(
+        "SELECT table_name FROM duckdb_tables() WHERE database_name = 'src' AND schema_name = 'marts'"
+    ).fetchall()]
+    if not marts:
+        raise SystemExit("No marts tables found. Run dbt first: dbt build --project-dir dbt_project --profiles-dir dbt_project")
+    con.execute("CREATE SCHEMA marts")
+    con.execute("CREATE SCHEMA raw")
+    for table in marts:
+        con.execute(f'CREATE TABLE marts."{table}" AS SELECT * FROM src.marts."{table}"')
+    con.execute("CREATE TABLE raw._ingest_log AS SELECT * FROM src.raw._ingest_log")
     con.execute("CHECKPOINT")
     con.close()
+    print(f"Copied marts: {', '.join(marts)}")
 
     with open(DEMO_DB, "rb") as src, gzip.open(DEMO_GZ, "wb", compresslevel=6) as dst:
         shutil.copyfileobj(src, dst, length=4 * 1024 * 1024)

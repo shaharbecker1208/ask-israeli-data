@@ -11,17 +11,23 @@ import requests
 
 from app.sql_guard import DEFAULT_MAX_ROWS, guard
 
-WAREHOUSE_PATH = Path(__file__).resolve().parent.parent / "data" / "warehouse.duckdb"
+DATA_DIR = Path(__file__).resolve().parent.parent / "data"
+# Built locally by `python -m ingest.run` + dbt.
+WAREHOUSE_PATH = DATA_DIR / "warehouse.duckdb"
+# Downloaded copy for the hosted demo. Kept apart so a local warehouse is never overwritten.
+DEMO_WAREHOUSE_PATH = DATA_DIR / "demo_warehouse.duckdb"
 
-# Where the hosted demo gets its data: the newest GitHub Release asset built by
-# `python -m ingest.build_demo`. Override with WAREHOUSE_URL (env var or Streamlit secret).
+# The demo data release this code expects (built by `python -m ingest.build_demo`).
+# Pinned rather than "latest" so code and data change together: bump the tag when
+# the marts' schema changes and publish a matching release.
+DEMO_DATA_TAG = "data-2026-12-20b"
 DEFAULT_WAREHOUSE_URL = (
-    "https://github.com/shaharbecker1208/ask-israeli-data/releases/latest/download/"
-    "warehouse.duckdb.gz"
+    "https://github.com/shaharbecker1208/ask-israeli-data/releases/download/"
+    f"{DEMO_DATA_TAG}/warehouse.duckdb.gz"
 )
 
 
-def download_warehouse(path: Path = WAREHOUSE_PATH) -> None:
+def download_warehouse(path: Path = DEMO_WAREHOUSE_PATH) -> None:
     """Download and unzip the published warehouse to `path`."""
     url = os.getenv("WAREHOUSE_URL", DEFAULT_WAREHOUSE_URL)
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -33,6 +39,36 @@ def download_warehouse(path: Path = WAREHOUSE_PATH) -> None:
         with gzip.GzipFile(fileobj=response.raw) as src, open(tmp, "wb") as dst:
             shutil.copyfileobj(src, dst, length=4 * 1024 * 1024)
     tmp.replace(path)  # only a complete download gets the real name
+    path.with_suffix(".version").write_text(DEMO_DATA_TAG, encoding="utf-8")
+
+
+def _has_marts(path: Path) -> bool:
+    """True if the file is a warehouse with the dbt marts built."""
+    try:
+        con = connect(path)
+    except (OSError, duckdb.Error):
+        return False
+    try:
+        return con.execute(
+            "SELECT count(*) FROM duckdb_tables() WHERE schema_name = 'marts' AND table_name = 'vehicles'"
+        ).fetchone()[0] == 1
+    finally:
+        con.close()
+
+
+def resolve_warehouse() -> Path:
+    """The warehouse file to use: the local build if it has the marts, else the demo copy.
+
+    The demo copy is downloaded when missing or when it comes from a different
+    release than DEMO_DATA_TAG (e.g. after a redeploy with newer code).
+    """
+    if WAREHOUSE_PATH.exists() and _has_marts(WAREHOUSE_PATH):
+        return WAREHOUSE_PATH
+    marker = DEMO_WAREHOUSE_PATH.with_suffix(".version")
+    current = marker.read_text(encoding="utf-8").strip() if marker.exists() else None
+    if not DEMO_WAREHOUSE_PATH.exists() or current != DEMO_DATA_TAG:
+        download_warehouse(DEMO_WAREHOUSE_PATH)
+    return DEMO_WAREHOUSE_PATH
 
 
 def connect(path: Path = WAREHOUSE_PATH) -> duckdb.DuckDBPyConnection:
