@@ -1,4 +1,8 @@
-# Ask Israeli Data
+<p align="center"><img src="assets/logo.svg" width="88" alt="Ask Israeli Data logo"></p>
+
+<h1 align="center">Ask Israeli Data</h1>
+
+<p align="center"><a href="https://ask-israeli-data.streamlit.app/"><b>Try the live demo &rarr;</b></a></p>
 
 **Ask questions in Hebrew or English about the 4.2 million vehicles on Israel's roads, and get
 an answer, a chart and the SQL behind it.**
@@ -124,7 +128,7 @@ Stop the app before re-running the ingest or dbt: DuckDB allows one writing proc
 
 ## Hosted demo
 
-The app runs on Streamlit Community Cloud from this repo (`app/streamlit_app.py`). It installs
+Live at **https://ask-israeli-data.streamlit.app/**. The app runs on Streamlit Community Cloud from this repo (`app/streamlit_app.py`). It installs
 only `requirements.txt` (no dbt) and downloads the pre-built marts from a GitHub Release
 (about 100 MB) on first start. The release tag is pinned in `app/db.py` (`DEMO_DATA_TAG`), so
 code and data always match.
@@ -159,3 +163,7 @@ evals/         eval questions with expected answers, runner, results
 - More datasets: new-car price lists, scrapped vehicles, public transport
 - Scheduled data refresh with GitHub Actions
 - Unit tests for `sql_guard` and the ingest quirks, run in CI
+
+---
+
+Built by **Shahar Becker** · [GitHub](https://github.com/shaharbecker1208)
