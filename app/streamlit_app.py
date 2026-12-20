@@ -22,8 +22,9 @@ from app.sql_guard import DEFAULT_MAX_ROWS  # noqa: E402
 from app.ui import pages, theme  # noqa: E402
 
 REPO_URL = "https://github.com/shaharbecker1208/ask-israeli-data"
+AUTHOR_URL = "https://github.com/shaharbecker1208"
 
-st.set_page_config(page_title="שאלו את הנתונים · רכבי ישראל", page_icon="🚗", layout="wide")
+st.set_page_config(page_title="שאלו את הנתונים · רכבי ישראל", page_icon=str(theme.LOGO_PNG), layout="wide")
 theme.apply()
 
 
@@ -63,7 +64,7 @@ updated = str(stats.updated)[:10] if stats.updated else ""
 updated_he = ".".join(reversed(updated.split("-"))) if updated else "לא ידוע"
 pages.html(
     '<div class="topbar">'
-    '<div class="brand"><div class="brand-mark">ש</div>שאלו את הנתונים</div>'
+    f'<div class="brand"><img class="brand-mark" src="{theme.LOGO_DATA_URI}" alt="">שאלו את הנתונים</div>'
     f'<div class="topbar-meta">משרד התחבורה · עודכן {escape(updated_he)} · '
     f'<a href="{REPO_URL}" target="_blank">GitHub</a></div>'
     "</div>"
@@ -82,6 +83,12 @@ else:
     pages.sql_page(con)
 
 pages.html(
-    '<div class="footer">נתונים: <a href="https://data.gov.il" target="_blank">data.gov.il</a> '
+    '<div class="footer">'
+    f'<a class="signature" href="{AUTHOR_URL}" target="_blank">'
+    f'<img src="{theme.LOGO_DATA_URI}" alt="">'
+    '<span class="signature-text"><span class="signature-by">עוצב ונבנה על ידי</span>'
+    '<span class="signature-name">שחר בקר</span></span></a>'
+    '<div class="footer-meta">נתונים: <a href="https://data.gov.il" target="_blank">data.gov.il</a> '
     f'(משרד התחבורה) · קוד פתוח ב-<a href="{REPO_URL}" target="_blank">GitHub</a></div>'
+    "</div>"
 )

@@ -5,7 +5,16 @@ Teal carries text and data (strong contrast on cream); orange is an accent for
 fills, focus and highlights only, because orange text on cream is too faint to read.
 """
 
+import base64
+from pathlib import Path
+
 import streamlit as st
+
+ASSETS_DIR = Path(__file__).resolve().parents[2] / "assets"
+LOGO_SVG = ASSETS_DIR / "logo.svg"
+LOGO_PNG = ASSETS_DIR / "logo.png"  # favicon
+# Inlined as a data URI so the logo needs no static file server.
+LOGO_DATA_URI = "data:image/svg+xml;base64," + base64.b64encode(LOGO_SVG.read_bytes()).decode()
 
 CREAM = "#f5ecc2"
 ORANGE = "#f99d1b"
@@ -41,6 +50,9 @@ CSS = f"""
   text-align: right;
   font-family: Heebo, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
 }}
+/* Streamlit's markdown container sets text-align: left, which every custom HTML
+   block (titles, cards, KPIs) inherits. Align them to the start of the line instead. */
+.stApp [data-testid="stMarkdownContainer"] {{ text-align: right; }}
 .block-container {{ max-width: 1120px; padding-top: 1.5rem; padding-bottom: 4rem; }}
 
 /* Streamlit chrome we don't want in a product page */
@@ -87,11 +99,7 @@ button[data-variant="pills"] p, [data-testid="stExpander"] summary p {{
   border: 1px solid var(--hairline); border-radius: 18px; box-shadow: var(--shadow);
 }}
 .brand {{ display: flex; align-items: center; gap: 0.6rem; font-weight: 700; font-size: 1.05rem; color: var(--teal); }}
-.brand-mark {{
-  width: 32px; height: 32px; border-radius: 9px; display: grid; place-items: center;
-  background: var(--teal); color: var(--cream); font-size: 1rem; font-weight: 800;
-  box-shadow: inset 0 -3px 0 var(--orange);
-}}
+.brand-mark {{ width: 34px; height: 34px; display: block; filter: drop-shadow(0 2px 4px rgba(6, 79, 110, 0.18)); }}
 .topbar-meta {{ font-size: 0.85rem; color: var(--text-2); }}
 .topbar-meta a {{ color: var(--teal); text-decoration: none; font-weight: 600; }}
 
@@ -199,8 +207,26 @@ button[data-variant="pills"]:hover, button[data-variant="pills"][aria-checked="t
   border-radius: 18px; padding: 0.9rem 1.1rem; background: rgba(249, 157, 27, 0.14);
   border: 1px solid rgba(249, 157, 27, 0.35); color: var(--teal);
 }}
-.footer {{ text-align: center !important; color: var(--text-2); font-size: 0.85rem; margin-top: 3rem; }}
-.footer a {{ color: var(--teal); font-weight: 600; text-decoration: none; }}
+/* ---------- Footer with the maker's signature ---------- */
+.footer {{
+  display: flex; flex-direction: column; align-items: center; gap: 0.55rem;
+  margin-top: 3.5rem; padding-top: 1.6rem; border-top: 1px solid var(--hairline);
+}}
+.footer, .footer * {{ text-align: center !important; }}
+.signature {{
+  display: inline-flex; align-items: center; gap: 0.7rem;
+  padding: 0.5rem 0.55rem 0.5rem 1.2rem; border-radius: 999px;  /* logo side (right) is tighter */
+  background: var(--card); border: 1px solid var(--hairline); box-shadow: var(--shadow);
+  color: var(--teal); text-decoration: none !important; transition: transform 0.15s ease, box-shadow 0.15s ease;
+}}
+.signature:hover {{ transform: translateY(-1px); box-shadow: 0 0 0 3px rgba(249, 157, 27, 0.25), var(--shadow); }}
+.signature img {{ width: 30px; height: 30px; }}
+.signature-text {{ display: flex; flex-direction: column; line-height: 1.2; }}
+.signature-text * {{ text-align: right !important; }}
+.signature-by {{ font-size: 0.72rem; color: var(--text-2); font-weight: 500; }}
+.signature-name {{ font-size: 1rem; font-weight: 700; letter-spacing: -0.01em; color: var(--teal); }}
+.footer-meta {{ color: var(--text-2); font-size: 0.8rem; }}
+.footer-meta a {{ color: var(--teal); font-weight: 600; text-decoration: none; }}
 </style>
 """
 
