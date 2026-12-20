@@ -1,0 +1,24 @@
+# Theme built from the brand palette: cream #f5ecc2, orange #f99d1b, deep teal #064f6e
+# (plus tints of those three). Finer styling lives in app/ui/theme.py.
+[theme]
+base = "light"
+primaryColor = "#064f6e"
+backgroundColor = "#faf6e1"            # cream tint (cream mixed 50% with white)
+secondaryBackgroundColor = "#f5ecc2"   # cream
+textColor = "#064f6e"
+linkColor = "#064f6e"
+borderColor = "#064f6e1f"              # teal at 12%
+showWidgetBorder = true
+baseRadius = "0.9rem"
+buttonRadius = "full"
+font = "Heebo, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif"
+headingFontWeights = [800, 700, 700, 600, 600, 600]
+codeFont = "'SF Mono', ui-monospace, Menlo, Consolas, monospace"
+dataframeHeaderBackgroundColor = "#f5ecc2"
+chartCategoricalColors = ["#064f6e", "#f99d1b"]
+
+[client]
+toolbarMode = "minimal"
+
+[server]
+runOnSave = false
