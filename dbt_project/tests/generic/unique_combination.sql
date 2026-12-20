@@ -1,0 +1,7 @@
+{#- Fails if any combination of `combination` columns appears more than once. -#}
+{% test unique_combination(model, combination) %}
+select {{ combination | join(', ') }}, count(*) as n
+from {{ model }}
+group by {{ combination | join(', ') }}
+having count(*) > 1
+{% endtest %}
