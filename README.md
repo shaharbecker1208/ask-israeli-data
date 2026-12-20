@@ -3,8 +3,8 @@
 Ask questions in Hebrew or English about Israeli open data and get answers backed by
 generated SQL.
 
-> Status: early. Data ingestion works; the dbt models, the LLM text-to-SQL layer and the
-> Streamlit UI are next.
+> Status: early. Data ingestion and a Streamlit explorer work; the dbt models and the
+> LLM text-to-SQL layer are next.
 
 ## Data
 
@@ -48,6 +48,25 @@ python -m ingest.run --force            # re-download even if files exist
 ```
 
 Downloads go to `data/raw/` (git-ignored). Each load is recorded in `raw._ingest_log`.
+
+## UI
+
+```powershell
+streamlit run app/streamlit_app.py      # opens http://localhost:8501
+```
+
+- **Overview**: headline numbers and charts (top manufacturers, fuel types, production years)
+- **Browse tables**: columns and the first rows of each raw table
+- **SQL**: run your own read-only queries, with examples; the SQL that actually ran is shown
+  next to the result
+
+Every query goes through `app/sql_guard.py`. It must be a single `SELECT`/`WITH` statement,
+checked with DuckDB's own parser, and it is wrapped in a `LIMIT`. The connection is also opened
+read-only with file and network access disabled, so even a valid `SELECT` can't call
+`read_csv('C:/...')`.
+
+Stop the app before re-running the ingest: DuckDB allows only one process to write to the
+warehouse file.
 
 ## Project layout
 
