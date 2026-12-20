@@ -1,0 +1,210 @@
+version: 2
+
+# These descriptions are the semantic layer: the app sends them to the LLM as the
+# schema it writes SQL against. Write them for a reader who has never seen the data.
+# `meta: {llm_values: true}` marks low-cardinality Hebrew columns whose distinct
+# values are also sent, so the LLM matches the exact spelling (e.g. 'חשמל').
+
+models:
+  - name: vehicles
+    description: >
+      One row per vehicle currently registered in Israel (private and commercial cars),
+      from the Ministry of Transport registry, joined with its model's specs and WLTP
+      emissions. Use this table for any question about cars on the road: counts, shares,
+      averages, rankings. Hebrew text values are in Hebrew.
+    columns:
+      - name: plate_number
+        description: Licence plate number (text, keeps leading zeros). Unique per vehicle.
+        tests: [unique, not_null]
+      - name: vehicle_class
+        description: "'פרטי' (private car) or 'מסחרי' (commercial / light truck)."
+        meta: {llm_values: true}
+        tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: ['פרטי', 'מסחרי']
+      - name: brand
+        description: >
+          Car brand in Hebrew, e.g. 'טויוטה' (Toyota), 'קיה' (Kia), 'יונדאי' (Hyundai),
+          'טסלה' (Tesla), 'ב מ וו' (BMW). Prefer this over manufacturer_name for brand questions.
+        meta: {llm_values: true}
+      - name: commercial_name
+        description: Model name as marketed, in English capitals, e.g. 'COROLLA', 'PICANTO', 'MODEL 3'.
+      - name: manufacturer_name
+        description: >
+          Manufacturer and country of manufacture as one Hebrew label, truncated by the source
+          to 14 characters (e.g. 'יונדאי ד. קורי'). Use brand for brand questions.
+      - name: manufacturer_country
+        description: Country of manufacture in Hebrew, e.g. 'יפן' (Japan), 'גרמניה' (Germany), 'סין' (China).
+        meta: {llm_values: true}
+      - name: production_year
+        description: Year the vehicle was manufactured (integer).
+        tests:
+          - not_null
+          - in_range:
+              arguments: {min_value: 1950, max_value: 2030}
+      - name: fuel_type
+        description: >
+          Fuel type in Hebrew: 'בנזין' petrol, 'דיזל' diesel, 'חשמל' fully electric,
+          'חשמל/בנזין' petrol plug-in hybrid, 'חשמל/דיזל' diesel plug-in hybrid, 'גפ"מ' LPG.
+          CAUTION: regular (non plug-in) hybrids such as the Corolla hybrid are registered
+          with fuel_type 'בנזין'. To find hybrids use propulsion_technology, not fuel_type.
+        meta: {llm_values: true}
+      - name: propulsion_technology
+        description: >
+          How the car is driven: 'הנעה רגילה' conventional engine only, 'היברידי רגיל'
+          regular hybrid, 'PLUG IN' plug-in hybrid, 'רכב חשמלי' fully electric.
+          The right column for "hybrid" questions; for "electric" either this or fuel_type = 'חשמל'.
+        meta: {llm_values: true}
+      - name: body_type
+        description: Body style in Hebrew, e.g. 'סדאן' sedan, 'פנאי-שטח' SUV, "הצ'בק" hatchback, 'סטיישן' station wagon.
+        meta: {llm_values: true}
+      - name: ownership_type
+        description: >
+          Current ownership: 'פרטי' private, 'ליסינג' leasing, 'חברה' company,
+          'השכרה' rental, 'סוחר' dealer.
+        meta: {llm_values: true}
+      - name: color
+        description: Colour in Hebrew, e.g. 'שנהב לבן' ivory white, 'שחור' black, 'כסף מטלי' metallic silver.
+        meta: {llm_values: true}
+      - name: trim_level
+        description: Trim / equipment level as published, e.g. 'PREMIUM', 'COMFORT'.
+      - name: engine_cc
+        description: Engine displacement in cc. NULL for electric cars and when not reported.
+      - name: horsepower
+        description: Engine power in horsepower.
+      - name: total_weight_kg
+        description: Gross vehicle weight in kg.
+      - name: seats
+        description: Number of seats.
+      - name: doors
+        description: Number of doors.
+      - name: is_automatic
+        description: True if the car has an automatic gearbox.
+      - name: drive_type
+        description: Drive layout, e.g. '4X2' two-wheel drive, '4X4' four-wheel drive.
+        meta: {llm_values: true}
+      - name: co2_wltp_g_km
+        description: >
+          CO2 emissions in grams per km under the WLTP test. Lower is cleaner. Only reported for
+          newer models (WLTP replaced NEDC around 2018), so it is NULL for ~60% of vehicles and for
+          almost all electric cars; averages over this column cover only cars that have it.
+      - name: green_index
+        description: Israel's "green index" (מדד ירוק) combining all pollutants. Lower is cleaner.
+      - name: pollution_group
+        description: Pollution group 1-15 derived from the green index. 1 is the cleanest, 15 the most polluting.
+        tests:
+          - in_range:
+              arguments: {min_value: 1, max_value: 15}
+      - name: safety_score
+        description: Safety score from the model's safety systems, 0-8. Higher is safer.
+      - name: safety_equipment_level
+        description: Safety equipment level 0-8 as registered for this vehicle. Higher is better.
+      - name: airbags
+        description: Number of airbags.
+      - name: tow_hook
+        description: "Tow hook: 'אין וו גרירה' none, 'וו גרירה קבוע' fixed, 'וו גרירה נשלף' detachable, 'יש וו גרירה' has one."
+        meta: {llm_values: true}
+      - name: first_on_road_month
+        description: First month the vehicle went on the road (date, first day of that month).
+      - name: last_test_date
+        description: Date of the last annual roadworthiness test (טסט). NULL if never tested.
+      - name: license_valid_until
+        description: Date the vehicle's annual licence (רישיון רכב) expires.
+      - name: front_tire
+        description: Front tyre size, e.g. '205/55R16'.
+      - name: manufacturer_code
+        description: Ministry code of the manufacturer. Join key to car_models.
+      - name: model_code
+        description: Ministry code of the model. Join key to car_models (with manufacturer_code and production_year).
+      - name: model_designation
+        description: Manufacturer's internal model designation, e.g. 'ZRE181L-DEXNPW'.
+
+  - name: car_models
+    description: >
+      Catalogue of vehicle models approved in Israel, one row per model and production year,
+      with specs, WLTP emissions, safety systems, and how many are on the road today
+      (vehicles_on_road). Use for questions about models themselves (e.g. "which SUV has the
+      lowest CO2"). For questions about cars on the road, prefer the vehicles table.
+    tests:
+      - unique_combination:
+          arguments:
+            combination: [model_type_code, manufacturer_code, model_code, production_year]
+    columns:
+      - name: model_type_code
+        description: "'P' private car model, 'M' commercial model."
+      - name: vehicle_class
+        description: "'פרטי' (private) or 'מסחרי' (commercial)."
+        meta: {llm_values: true}
+      - name: manufacturer_code
+        description: Ministry code of the manufacturer.
+      - name: manufacturer_name
+        description: Manufacturer and country as one Hebrew label, truncated to 14 characters.
+      - name: brand
+        description: Car brand in Hebrew, e.g. 'טויוטה', 'מרצדס', 'טסלה'.
+        meta: {llm_values: true}
+      - name: manufacturer_country
+        description: Country of manufacture in Hebrew.
+        meta: {llm_values: true}
+      - name: model_code
+        description: Ministry code of the model.
+      - name: model_designation
+        description: Manufacturer's internal model designation.
+      - name: commercial_name
+        description: Model name as marketed, e.g. 'COROLLA', 'MODEL 3'.
+      - name: trim_level
+        description: Trim / equipment level.
+      - name: production_year
+        description: Model year (integer).
+      - name: body_type
+        description: Body style in Hebrew (same values as vehicles.body_type).
+        meta: {llm_values: true}
+      - name: fuel_type
+        description: Fuel type in Hebrew (same values as vehicles.fuel_type). NULL if unknown.
+        meta: {llm_values: true}
+      - name: propulsion_technology
+        description: Conventional, hybrid, plug-in or electric (Hebrew / 'PLUG IN').
+        meta: {llm_values: true}
+      - name: drive_type
+        description: Drive layout, e.g. '4X2', '4X4'.
+      - name: engine_cc
+        description: Engine displacement in cc.
+      - name: horsepower
+        description: Engine power in horsepower.
+      - name: total_weight_kg
+        description: Gross vehicle weight in kg.
+      - name: doors
+        description: Number of doors.
+      - name: seats
+        description: Number of seats.
+      - name: is_automatic
+        description: True if automatic gearbox.
+      - name: airbags
+        description: Number of airbags.
+      - name: co2_wltp_g_km
+        description: WLTP CO2 emissions in g/km. Lower is cleaner.
+      - name: nox_wltp_mg_km
+        description: WLTP NOx emissions in mg/km.
+      - name: pm_wltp_mg_km
+        description: WLTP particulate matter emissions in mg/km.
+      - name: green_index
+        description: Israel's green index. Lower is cleaner.
+      - name: pollution_group
+        description: Pollution group 1 (cleanest) to 15 (most polluting).
+      - name: safety_score
+        description: Safety score 0-8. Higher is safer.
+      - name: safety_equipment_level
+        description: Safety equipment level 0-8. Higher is better.
+      - name: has_distance_monitoring
+        description: True if the model has forward distance monitoring.
+      - name: has_lane_departure_control
+        description: True if the model has lane departure control.
+      - name: has_pedestrian_detection
+        description: True if the model has pedestrian detection.
+      - name: has_adaptive_cruise_control
+        description: True if the model has adaptive cruise control.
+      - name: has_reverse_camera
+        description: True if the model has a reverse camera.
+      - name: vehicles_on_road
+        description: Number of vehicles of this model and year currently registered.
