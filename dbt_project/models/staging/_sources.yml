@@ -1,0 +1,21 @@
+version: 2
+
+sources:
+  - name: raw
+    description: >
+      Raw tables loaded by `python -m ingest.run` from data.gov.il (Ministry of Transport).
+      Every column is text, exactly as published.
+    schema: raw
+    tables:
+      - name: private_vehicles
+        description: Registry of active private and commercial vehicles, one row per vehicle.
+        columns:
+          - name: mispar_rechev
+            tests: [unique, not_null]
+      - name: private_vehicles_extra
+        description: Extra columns (tyres, tow hook) for the same vehicles, keyed by mispar_rechev.
+        columns:
+          - name: mispar_rechev
+            tests: [unique, not_null]
+      - name: car_models
+        description: Catalogue of vehicle models per production year, with WLTP emissions.
