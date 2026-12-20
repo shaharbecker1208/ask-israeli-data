@@ -1,0 +1,60 @@
+# Ask Israeli Data
+
+Ask questions in Hebrew or English about Israeli open data and get answers backed by
+generated SQL.
+
+> Status: early. Data ingestion works; the dbt models, the LLM text-to-SQL layer and the
+> Streamlit UI are next.
+
+## Data
+
+Both datasets come from the Ministry of Transport on [data.gov.il](https://data.gov.il)
+and are found at run time through the CKAN API (`package_search`):
+
+| Raw table | Source | What it holds |
+|---|---|---|
+| `raw.private_vehicles` | מספרי רישוי של כלי רכב פרטיים ומסחריים | One row per registered private/commercial vehicle: plate, make, model code, year, colour, fuel, ownership, last test date |
+| `raw.private_vehicles_extra` | same package, "המשך" file | Extra columns for the same vehicles (tyre codes, tow hook), keyed by `mispar_rechev` |
+| `raw.car_models` | תוצרים ודגמים של כלי רכב (WLTP) | Model catalogue: engine, weight, safety features, WLTP CO2 emissions, pollution group |
+
+Raw tables keep every column as text, exactly as published. Typing and cleaning are done
+in dbt.
+
+### Quirks handled by the ingest
+
+- **Mixed encodings.** The main registry file is cp1255 (Windows Hebrew), and the
+  other files are UTF-8. Each file's encoding is detected and the file is saved as UTF-8.
+- **Unescaped quotes.** Values are wrapped in `"` but Hebrew abbreviations inside them are
+  not escaped (`"איסוזו ארה"ב"`). Since values never contain the `|` delimiter, the loader
+  reads without quote handling and strips the outer quotes itself.
+- **Download host.** CKAN lists file URLs on `e.data.gov.il`, which requires a sign-in.
+  The same files are served anonymously from `data.gov.il/dataset/<pkg>/resource/<id>/download/`.
+
+## Setup (Windows / PowerShell)
+
+```powershell
+py -3.10 -m venv .venv
+.\.venv\Scripts\Activate.ps1
+pip install -r requirements.txt
+copy .env.example .env   # then fill in your keys
+```
+
+## Ingest
+
+```powershell
+python -m ingest.run                    # download (~1.2 GB) and load into data/warehouse.duckdb
+python -m ingest.run --only car_models  # just one dataset
+python -m ingest.run --force            # re-download even if files exist
+```
+
+Downloads go to `data/raw/` (git-ignored). Each load is recorded in `raw._ingest_log`.
+
+## Project layout
+
+```
+ingest/       download from data.gov.il and load raw tables into DuckDB
+dbt_project/  staging and mart models, tests, column docs (the LLM's schema context)
+app/          text-to-SQL core and Streamlit UI
+evals/        eval questions with expected answers, and an accuracy runner
+data/         raw downloads and the DuckDB warehouse (not committed)
+```
