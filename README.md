@@ -1,94 +1,161 @@
 # Ask Israeli Data
 
-Ask questions in Hebrew or English about Israeli open data and get answers backed by
-generated SQL.
+**Ask questions in Hebrew or English about the 4.2 million vehicles on Israel's roads, and get
+an answer, a chart and the SQL behind it.**
 
-> Status: early. Data ingestion and a Streamlit explorer work; the dbt models and the
-> LLM text-to-SQL layer are next.
+Text-to-SQL over Israeli open data (Ministry of Transport, via data.gov.il), with a dbt semantic
+layer, a read-only SQL guard, an accuracy eval set and a right-to-left Hebrew UI.
 
-## Data
+![Asking "the 10 most common brands" returns a bar chart and the SQL that produced it](docs/screenshots/ask-chart.png)
 
-Both datasets come from the Ministry of Transport on [data.gov.il](https://data.gov.il)
-and are found at run time through the CKAN API (`package_search`):
+## What it does
 
-| Raw table | Source | What it holds |
+- **Ask in plain language**, Hebrew or English: "כמה רכבים חשמליים יש על הכביש?", "Which Tesla
+  model is most common?"
+- **See the answer the right way**: a single number becomes a headline figure, a ranking becomes
+  a bar chart, everything else a table. Every answer can be downloaded as CSV.
+- **Always see the SQL** that produced the answer, so it can be checked rather than trusted.
+- **Explore without the LLM**: an overview dashboard, a table browser that shows the column docs
+  the model reads, and a SQL editor.
+
+| A single number | Overview | What the model sees |
 |---|---|---|
-| `raw.private_vehicles` | מספרי רישוי של כלי רכב פרטיים ומסחריים | One row per registered private/commercial vehicle: plate, make, model code, year, colour, fuel, ownership, last test date |
-| `raw.private_vehicles_extra` | same package, "המשך" file | Extra columns for the same vehicles (tyre codes, tow hook), keyed by `mispar_rechev` |
-| `raw.car_models` | תוצרים ודגמים של כלי רכב (WLTP) | Model catalogue: engine, weight, safety features, WLTP CO2 emissions, pollution group |
+| ![Big-number answer](docs/screenshots/ask-number.png) | ![Overview dashboard](docs/screenshots/overview.png) | ![Table browser with dbt column docs](docs/screenshots/tables.png) |
 
-Raw tables keep every column as text, exactly as published. Typing and cleaning are done
-in dbt.
+## How it works
 
-### Quirks handled by the ingest
+```mermaid
+flowchart LR
+    subgraph build["Build (local)"]
+        A[data.gov.il<br/>CKAN API] -->|ingest/| B[(raw.*<br/>text, as published)]
+        B -->|dbt staging| C[typed, English names,<br/>placeholders → NULL]
+        C -->|dbt marts| D[(marts.vehicles<br/>marts.car_models)]
+    end
+    subgraph serve["Serve (Streamlit)"]
+        Q[Question] --> L[LLM<br/>Gemini / Ollama]
+        S[Schema context<br/>dbt docs + value lists] --> L
+        L -->|SQL| G[sql_guard<br/>SELECT/WITH only + LIMIT]
+        G --> X[(DuckDB<br/>read-only, sandboxed)]
+        X -->|error| L
+        X --> R[Answer + chart + SQL]
+    end
+    D --> X
+    D -. column docs .-> S
+```
 
-- **Mixed encodings.** The main registry file is cp1255 (Windows Hebrew), and the
-  other files are UTF-8. Each file's encoding is detected and the file is saved as UTF-8.
-- **Unescaped quotes.** Values are wrapped in `"` but Hebrew abbreviations inside them are
-  not escaped (`"איסוזו ארה"ב"`). Since values never contain the `|` delimiter, the loader
-  reads without quote handling and strips the outer quotes itself.
-- **Download host.** CKAN lists file URLs on `e.data.gov.il`, which requires a sign-in.
-  The same files are served anonymously from `data.gov.il/dataset/<pkg>/resource/<id>/download/`.
+1. **Ingest** (`ingest/`) finds the datasets through CKAN's `package_search`, streams the CSVs
+   (about 1.2 GB), converts Hebrew encodings to UTF-8 and loads them into DuckDB as raw text tables.
+2. **dbt** (`dbt_project/`) types and renames the data, joins every vehicle to its model's specs
+   and WLTP emissions, and tests the result (unique plates, valid years, valid ranges).
+3. **The semantic layer** is the dbt documentation. Column descriptions are written once in
+   `models/marts/_marts.yml` and sent to the LLM as the schema. Columns marked
+   `meta: {llm_values: true}` also send their real values, so the model writes `'חשמל'`, not
+   `'electric'`.
+4. **The agent** (`app/agent.py`) asks the model for JSON `{sql, title, explanation}`, runs the
+   SQL through the guard, and if DuckDB returns an error, sends it back to the model (up to 2
+   retries).
+5. **The UI** (`app/streamlit_app.py`, `app/ui/`) picks the visual from the result's shape and
+   always shows the executed SQL.
 
-## Setup (Windows / PowerShell)
+### Safety
+
+Generated SQL never touches anything it shouldn't:
+
+- **`sql_guard.py`**: DuckDB's own parser must see exactly one `SELECT` statement, the text
+  must start with `SELECT` or `WITH`, and the query is wrapped in a `LIMIT`.
+- **`db.py`**: the connection is read-only with `enable_external_access = false`, so even a valid
+  `SELECT` cannot call `read_csv('C:/...')` or fetch a URL.
+- Each visitor to the hosted demo can ask a limited number of questions, to protect the API quota.
+
+## Accuracy
+
+`evals/questions.yaml` holds 18 questions (Hebrew and English) with answers computed from
+hand-written reference SQL. `python -m evals.run_evals` runs them through the agent and reports
+accuracy. Provider outages (rate limits, "model overloaded") are reported separately and never
+counted as wrong answers.
+
+| Model | Correct | Median time | SQL retries |
+|---|---|---|---|
+| **gemini-3.5-flash-lite** (default) | **18/18** | **1.2 s** | 0 |
+| gemini-3.5-flash | 13/13 answered (5 skipped: provider busy) | 24.8 s | 0 |
+
+The small model is as accurate as the larger one here, at about 20 times the speed. The schema
+context does the heavy lifting: with exact Hebrew values in the prompt, a fast model is enough.
+
+## The data
+
+| Table | What it holds |
+|---|---|
+| `marts.vehicles` | One row per registered vehicle (4.2M): brand, model, year, fuel, propulsion, body type, ownership, colour, plus its model's horsepower, weight, CO2 (WLTP), safety score |
+| `marts.car_models` | Model catalogue (103K model-years) with specs, emissions, safety systems, and how many are on the road |
+
+Quirks the pipeline handles:
+
+- **Mixed encodings.** The main registry file is cp1255 (Windows Hebrew); the others are UTF-8.
+- **Unescaped quotes.** Values are quoted, but Hebrew abbreviations inside them are not escaped
+  (`"איסוזו ארה"ב"`), which breaks standard CSV parsers.
+- **Split files.** The registry's "continuation" file holds extra *columns* (tyres, tow hook),
+  not extra rows.
+- **Placeholders.** `1900-01-01` means "never tested", `999` means "no green index", `0` means
+  "not reported".
+- **Hybrids hide in `fuel_type`.** Regular hybrids are registered as petrol (`'בנזין'`); only
+  `propulsion_technology` identifies them. The column docs tell the model so.
+
+## Run it locally
+
+Windows / PowerShell, Python 3.10+.
 
 ```powershell
 py -3.10 -m venv .venv
 .\.venv\Scripts\Activate.ps1
-pip install -r requirements.txt
-copy .env.example .env   # then fill in your keys
+pip install -r requirements-dev.txt
+copy .env.example .env          # then add your GEMINI_API_KEY (free at aistudio.google.com/apikey)
+
+python -m ingest.run                                          # download and load raw data (~1.2 GB)
+dbt build --project-dir dbt_project --profiles-dir dbt_project # build and test the marts
+streamlit run app/streamlit_app.py                             # http://localhost:8501
+python -m evals.run_evals --sleep 4                            # accuracy report
 ```
 
-## Ingest
+The LLM provider is chosen in one place: `LLM_PROVIDER` in `.env` (`gemini` or `ollama`). With
+Ollama everything runs locally and offline.
 
-```powershell
-python -m ingest.run                    # download (~1.2 GB) and load into data/warehouse.duckdb
-python -m ingest.run --only car_models  # just one dataset
-python -m ingest.run --force            # re-download even if files exist
-```
-
-Downloads go to `data/raw/` (git-ignored). Each load is recorded in `raw._ingest_log`.
-
-## UI
-
-```powershell
-streamlit run app/streamlit_app.py      # opens http://localhost:8501
-```
-
-- **Overview**: headline numbers and charts (top manufacturers, fuel types, production years)
-- **Browse tables**: columns and the first rows of each raw table
-- **SQL**: run your own read-only queries, with examples; the SQL that actually ran is shown
-  next to the result
-
-Every query goes through `app/sql_guard.py`. It must be a single `SELECT`/`WITH` statement,
-checked with DuckDB's own parser, and it is wrapped in a `LIMIT`. The connection is also opened
-read-only with file and network access disabled, so even a valid `SELECT` can't call
-`read_csv('C:/...')`.
-
-Stop the app before re-running the ingest: DuckDB allows only one process to write to the
-warehouse file.
+Stop the app before re-running the ingest or dbt: DuckDB allows one writing process at a time.
 
 ## Hosted demo
 
-The app is deployed on Streamlit Community Cloud straight from this repo (main file
-`app/streamlit_app.py`). The hosted app can't run the 1.2 GB ingest, and the warehouse is too
-big for git, so it's published as a GitHub Release asset. On first start the app downloads the
-latest one (about 150 MB):
+The app runs on Streamlit Community Cloud from this repo (`app/streamlit_app.py`). It installs
+only `requirements.txt` (no dbt) and downloads the pre-built marts from a GitHub Release
+(about 100 MB) on first start. The release tag is pinned in `app/db.py` (`DEMO_DATA_TAG`), so
+code and data always match.
+
+To refresh the data:
 
 ```powershell
-python -m ingest.build_demo   # writes data/demo/warehouse.duckdb.gz
+python -m ingest.run --force
+dbt build --project-dir dbt_project --profiles-dir dbt_project
+python -m ingest.build_demo                    # writes data/demo/warehouse.duckdb.gz
 gh release create data-<date> data/demo/warehouse.duckdb.gz --title "Demo data <date>"
+# then set DEMO_DATA_TAG in app/db.py to data-<date> and push
 ```
 
-Secrets (`GEMINI_API_KEY` etc.) go in the app's Secrets settings on Streamlit Cloud, never in
-the repo.
+Secrets (`GEMINI_API_KEY`, optionally `GEMINI_MODEL`) go in the app's Secrets on Streamlit Cloud,
+never in the repo.
 
 ## Project layout
 
 ```
-ingest/       download from data.gov.il and load raw tables into DuckDB
-dbt_project/  staging and mart models, tests, column docs (the LLM's schema context)
-app/          text-to-SQL core and Streamlit UI
-evals/        eval questions with expected answers, and an accuracy runner
-data/         raw downloads and the DuckDB warehouse (not committed)
+ingest/        find datasets on data.gov.il, download, load raw tables, package demo data
+dbt_project/   staging + marts models, tests, and the column docs (the semantic layer)
+app/           sql_guard, db, llm (Gemini/Ollama), schema_context, agent
+app/ui/        theme (RTL, palette), charts, pages
+evals/         eval questions with expected answers, runner, results
 ```
+
+## Roadmap
+
+- Follow-up questions ("and only electric?") using the previous question as context
+- Few-shot examples picked from the eval set for harder questions
+- More datasets: new-car price lists, scrapped vehicles, public transport
+- Scheduled data refresh with GitHub Actions
+- Unit tests for `sql_guard` and the ingest quirks, run in CI
