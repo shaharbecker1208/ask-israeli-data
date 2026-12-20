@@ -68,6 +68,21 @@ read-only with file and network access disabled, so even a valid `SELECT` can't 
 Stop the app before re-running the ingest: DuckDB allows only one process to write to the
 warehouse file.
 
+## Hosted demo
+
+The app is deployed on Streamlit Community Cloud straight from this repo (main file
+`app/streamlit_app.py`). The hosted app can't run the 1.2 GB ingest, and the warehouse is too
+big for git, so it's published as a GitHub Release asset. On first start the app downloads the
+latest one (about 150 MB):
+
+```powershell
+python -m ingest.build_demo   # writes data/demo/warehouse.duckdb.gz
+gh release create data-<date> data/demo/warehouse.duckdb.gz --title "Demo data <date>"
+```
+
+Secrets (`GEMINI_API_KEY` etc.) go in the app's Secrets settings on Streamlit Cloud, never in
+the repo.
+
 ## Project layout
 
 ```
