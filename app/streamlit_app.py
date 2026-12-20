@@ -65,8 +65,14 @@ LIMIT 15""",
 st.set_page_config(page_title="Ask Israeli Data", page_icon="🚗", layout="wide")
 
 
-@st.cache_resource
+@st.cache_resource(show_spinner=False)
 def get_connection() -> duckdb.DuckDBPyConnection:
+    # Locally the warehouse comes from `python -m ingest.run`. On the hosted demo it
+    # is missing at first start, so fetch the published copy once. cache_resource
+    # makes this run once per server process, not once per visitor.
+    if not db.WAREHOUSE_PATH.exists():
+        with st.spinner("First start: downloading the data (about 140 MB, takes up to a minute)..."):
+            db.download_warehouse()
     return db.connect()
 
 
@@ -222,8 +228,8 @@ st.caption(
 
 try:
     get_connection()
-except FileNotFoundError as exc:
-    st.error(str(exc))
+except (FileNotFoundError, OSError) as exc:  # OSError covers a failed download
+    st.error(f"Could not load the data: {exc}")
     st.stop()
 
 overview_tab, browse_tab, sql_tab = st.tabs(["Overview", "Browse tables", "SQL"])

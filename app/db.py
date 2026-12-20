@@ -1,13 +1,38 @@
 """Read-only access to the DuckDB warehouse."""
 
+import gzip
+import os
+import shutil
 from pathlib import Path
 
 import duckdb
 import pandas as pd
+import requests
 
 from app.sql_guard import DEFAULT_MAX_ROWS, guard
 
 WAREHOUSE_PATH = Path(__file__).resolve().parent.parent / "data" / "warehouse.duckdb"
+
+# Where the hosted demo gets its data: the newest GitHub Release asset built by
+# `python -m ingest.build_demo`. Override with WAREHOUSE_URL (env var or Streamlit secret).
+DEFAULT_WAREHOUSE_URL = (
+    "https://github.com/shaharbecker1208/ask-israeli-data/releases/latest/download/"
+    "warehouse.duckdb.gz"
+)
+
+
+def download_warehouse(path: Path = WAREHOUSE_PATH) -> None:
+    """Download and unzip the published warehouse to `path`."""
+    url = os.getenv("WAREHOUSE_URL", DEFAULT_WAREHOUSE_URL)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_suffix(".part")
+    with requests.get(url, stream=True, timeout=60) as response:
+        response.raise_for_status()
+        response.raw.decode_content = True
+        # Unzip while streaming, so the compressed file never sits on disk.
+        with gzip.GzipFile(fileobj=response.raw) as src, open(tmp, "wb") as dst:
+            shutil.copyfileobj(src, dst, length=4 * 1024 * 1024)
+    tmp.replace(path)  # only a complete download gets the real name
 
 
 def connect(path: Path = WAREHOUSE_PATH) -> duckdb.DuckDBPyConnection:
@@ -21,7 +46,10 @@ def connect(path: Path = WAREHOUSE_PATH) -> duckdb.DuckDBPyConnection:
             f"{path} not found. Run `python -m ingest.run` first to build the warehouse."
         )
     return duckdb.connect(
-        str(path), read_only=True, config={"enable_external_access": False}
+        str(path),
+        read_only=True,
+        # memory_limit keeps DuckDB well inside the ~2.7 GB a free hosted app gets.
+        config={"enable_external_access": False, "memory_limit": "1GB"},
     )
 
 
