@@ -26,3 +26,6 @@ Thumbs.db
 .DS_Store
 dbt_project/.user.yml
 data/*.version
+
+# Claude Code local settings
+.claude/
