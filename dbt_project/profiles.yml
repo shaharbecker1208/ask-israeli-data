@@ -1,0 +1,10 @@
+# Run dbt from the project root:
+#   dbt build --project-dir dbt_project --profiles-dir dbt_project
+# The path is relative to where dbt is run from; override with DBT_DUCKDB_PATH.
+ask_israeli_data:
+  target: dev
+  outputs:
+    dev:
+      type: duckdb
+      path: "{{ env_var('DBT_DUCKDB_PATH', 'data/warehouse.duckdb') }}"
+      threads: 4

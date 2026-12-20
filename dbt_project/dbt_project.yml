@@ -1,0 +1,21 @@
+name: ask_israeli_data
+version: "1.0.0"
+config-version: 2
+profile: ask_israeli_data
+
+model-paths: ["models"]
+macro-paths: ["macros"]
+test-paths: ["tests"]
+target-path: "target"
+clean-targets: ["target", "dbt_packages"]
+
+models:
+  ask_israeli_data:
+    staging:
+      # Views: cheap, always in sync with raw, and only used to build the marts.
+      +materialized: view
+      +schema: staging
+    marts:
+      # Tables: these are what the app and the LLM query, so they must be fast.
+      +materialized: table
+      +schema: marts
