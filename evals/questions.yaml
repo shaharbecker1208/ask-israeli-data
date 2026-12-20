@@ -1,0 +1,116 @@
+# Eval set: questions with known answers, checked by evals/run_evals.py.
+#
+# Expected answers come from the hand-written reference_sql, run against the data
+# published on 2026-12-20. If the data is refreshed, re-run the reference SQL and
+# update the expected values.
+#
+# Checks (against the first row of the agent's result):
+#   value: <number>      some numeric cell equals it (within 0.5%, or 0.15 for small numbers)
+#   contains: <text>     some cell equals this text
+#   contains_all: [...]  every item appears somewhere in the result (any row)
+
+questions:
+  - id: ev_count
+    question: כמה רכבים חשמליים יש על הכביש?
+    reference_sql: SELECT count(*) FROM marts.vehicles WHERE fuel_type = 'חשמל'
+    expected: {value: 254150}
+
+  - id: toyota_2020
+    question: כמה טויוטות משנת 2020 רשומות?
+    reference_sql: SELECT count(*) FROM marts.vehicles WHERE brand = 'טויוטה' AND production_year = 2020
+    expected: {value: 29962}
+
+  - id: top_brand
+    question: What is the most common car brand in Israel?
+    reference_sql: SELECT brand FROM marts.vehicles GROUP BY 1 ORDER BY count(*) DESC LIMIT 1
+    expected: {contains: טויוטה}
+
+  - id: top_color
+    question: מה צבע הרכב הנפוץ ביותר?
+    reference_sql: SELECT color FROM marts.vehicles GROUP BY 1 ORDER BY count(*) DESC LIMIT 1
+    expected: {contains: שנהב לבן}
+
+  - id: ev_share
+    question: What percentage of vehicles are fully electric?
+    reference_sql: >
+      SELECT round(100.0 * count(*) FILTER (WHERE fuel_type = 'חשמל') / count(*), 1)
+      FROM marts.vehicles
+    expected: {value: 6.0}
+
+  - id: top_ev_brands
+    question: מהם שלושת המותגים עם הכי הרבה רכבים חשמליים?
+    reference_sql: >
+      SELECT brand FROM marts.vehicles WHERE fuel_type = 'חשמל'
+      GROUP BY 1 ORDER BY count(*) DESC LIMIT 3
+    expected: {contains_all: [בי ווי די, טסלה, ג'ילי]}
+
+  - id: leasing
+    question: כמה רכבים נמצאים בבעלות ליסינג?
+    reference_sql: SELECT count(*) FROM marts.vehicles WHERE ownership_type = 'ליסינג'
+    expected: {value: 300251}
+
+  - id: top_country
+    question: From which country of manufacture do most cars on Israeli roads come?
+    reference_sql: SELECT manufacturer_country FROM marts.vehicles GROUP BY 1 ORDER BY count(*) DESC LIMIT 1
+    expected: {contains: יפן}
+
+  - id: hybrid_top
+    question: איזה מותג מוביל ברכבים היברידיים (לא פלאג-אין)?
+    reference_sql: >
+      SELECT brand FROM marts.vehicles WHERE propulsion_technology = 'היברידי רגיל'
+      GROUP BY 1 ORDER BY count(*) DESC LIMIT 1
+    expected: {contains: טויוטה}
+
+  - id: tesla_top_model
+    question: Which Tesla model has the most cars on the road?
+    reference_sql: >
+      SELECT commercial_name FROM marts.vehicles WHERE brand = 'טסלה'
+      GROUP BY 1 ORDER BY count(*) DESC LIMIT 1
+    expected: {contains: MODEL 3}
+
+  - id: suv_share
+    question: איזה אחוז מהרכבים הם רכבי פנאי-שטח?
+    reference_sql: >
+      SELECT round(100.0 * count(*) FILTER (WHERE body_type = 'פנאי-שטח') / count(*), 1)
+      FROM marts.vehicles
+    expected: {value: 35.9}
+
+  - id: chinese_2025
+    question: How many cars made in China in 2025 are registered?
+    reference_sql: >
+      SELECT count(*) FROM marts.vehicles
+      WHERE manufacturer_country = 'סין' AND production_year = 2025
+    expected: {value: 102388}
+
+  - id: avg_hp_bmw
+    question: מה כוח הסוס הממוצע של רכבי ב.מ.וו?
+    reference_sql: SELECT round(avg(horsepower), 1) FROM marts.vehicles WHERE brand = 'ב מ וו'
+    expected: {value: 214.2}
+
+  - id: commercial
+    question: How many commercial vehicles are registered?
+    reference_sql: SELECT count(*) FROM marts.vehicles WHERE vehicle_class = 'מסחרי'
+    expected: {value: 176405}
+
+  - id: most_common_model
+    question: מהו דגם הרכב הנפוץ ביותר בישראל?
+    reference_sql: SELECT commercial_name FROM marts.vehicles GROUP BY 1 ORDER BY count(*) DESC LIMIT 1
+    expected: {contains: COROLLA}
+
+  - id: ev_2025
+    question: כמה רכבים חשמליים שיוצרו ב-2025 יש על הכביש?
+    reference_sql: >
+      SELECT count(*) FROM marts.vehicles WHERE fuel_type = 'חשמל' AND production_year = 2025
+    expected: {value: 58246}
+
+  - id: tow_hook
+    question: How many vehicles have a tow hook of any kind?
+    reference_sql: >
+      SELECT count(*) FROM marts.vehicles
+      WHERE tow_hook IN ('וו גרירה קבוע', 'וו גרירה נשלף', 'יש וו גרירה')
+    expected: {value: 368518}
+
+  - id: top_year
+    question: באיזו שנת ייצור יש הכי הרבה רכבים על הכביש?
+    reference_sql: SELECT production_year FROM marts.vehicles GROUP BY 1 ORDER BY count(*) DESC LIMIT 1
+    expected: {value: 2026}
