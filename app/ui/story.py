@@ -182,7 +182,8 @@ def _colors(f: Facts) -> str:
         dots += [f'<i class="dot c{rank}"></i>'] * share
     dots += ['<i class="dot rest"></i>'] * max(0, 100 - len(dots))
     legend = "".join(
-        f'<li><i class="dot c{i}"></i>{escape(r.color)} <b>{r.pct}%</b></li>' for i, r in enumerate(f.colors.itertuples())
+        f'<li><i class="dot c{i}"></i>{escape(r.color)} <b>{r.pct}%</b></li>'
+        for i, r in enumerate(f.colors.itertuples())
     )
     rare = " · ".join(f"{_n(r.n)} ב{escape(r.color)}" for r in f.rare_colors.itertuples())
     return f"""
@@ -211,7 +212,8 @@ def _mix(f: Facts) -> str:
             f'<span class="seg s{i}" style="--w:{shares[kind]:.2f}%" title="{label} {shares[kind]:.0f}%"></span>'
             for i, (kind, label) in enumerate(PROPULSION)
         )
-        return f'<div class="stack-row"><div class="stack-year">{year}</div><div class="stack">{segs}</div></div>', shares
+        row = f'<div class="stack-row"><div class="stack-year">{year}</div><div class="stack">{segs}</div></div>'
+        return row, shares
 
     old_bar, _ = bar(MIX_BASE_YEAR)
     new_bar, new = bar(latest)
@@ -299,7 +301,8 @@ def _co2(f: Facts) -> str:
     # RTL time axis: the first year on the right, the latest on the left.
     pts = [(w - i * w / (len(rows) - 1), h - (r.co2 - lo) / (hi - lo) * h) for i, r in enumerate(rows.itertuples())]
     path = "M" + " L".join(f"{x:.1f},{y:.1f}" for x, y in pts)
-    years = "".join(f'<text x="{x:.1f}" y="{h + 26}">{int(r.year)}</text>' for (x, _), r in zip(pts, rows.itertuples()))
+    years = "".join(f'<text x="{x:.1f}" y="{h + 26}">{int(r.year)}</text>'
+                    for (x, _), r in zip(pts, rows.itertuples(), strict=True))
     ends = (f'<circle cx="{pts[0][0]:.1f}" cy="{pts[0][1]:.1f}" r="6"/>'
             f'<circle class="end" cx="{pts[-1][0]:.1f}" cy="{pts[-1][1]:.1f}" r="7"/>'
             f'<text class="val" x="{pts[0][0] - 12:.1f}" y="{pts[0][1] - 14:.1f}">{int(first.co2)}</text>'

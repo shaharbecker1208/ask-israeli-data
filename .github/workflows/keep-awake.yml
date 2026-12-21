@@ -1,0 +1,27 @@
+# Keeps the free Streamlit Community Cloud demo from going to sleep (it sleeps after
+# about 12 hours without visitors). See scripts/keep_awake.py.
+name: Keep the demo awake
+
+on:
+  schedule:
+    - cron: "17 */6 * * *"  # every 6 hours
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  visit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install a headless browser
+        run: |
+          pip install "playwright>=1.49"
+          python -m playwright install --with-deps chromium
+      - name: Visit the app
+        run: python scripts/keep_awake.py https://ask-israeli-data.streamlit.app/
