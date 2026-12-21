@@ -3,3 +3,6 @@
 dbt-duckdb>=1.11.1
 # Screenshots of the UI for the README (drives an installed Edge or Chrome).
 playwright>=1.66.1
+# Tests and lint, also run in CI (.github/workflows/ci.yml).
+pytest>=9.0
+ruff>=0.17

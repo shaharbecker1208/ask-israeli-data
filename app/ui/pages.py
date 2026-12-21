@@ -134,7 +134,8 @@ def render_answer(answer: Answer) -> None:
     with st.container(key=f"answer_{id(answer)}"):
         title = answer.title or answer.question
         # Show the question above the title only when the title rephrases it.
-        question_line = f'<div class="answer-q">{escape(answer.question)}</div>' if title.strip() != answer.question.strip() else ""
+        rephrased = title.strip() != answer.question.strip()
+        question_line = f'<div class="answer-q">{escape(answer.question)}</div>' if rephrased else ""
         html(f'<div class="answer-head">{question_line}<div class="answer-title">{escape(title)}</div></div>')
         if not answer.ok:
             html(f'<div class="notice">{escape(answer.error or "לא התקבלה תשובה.")}</div>')
@@ -155,7 +156,7 @@ def render_answer(answer: Answer) -> None:
         with side:
             retries = len(answer.attempts) - 1
             fixed = f" · תוקן אוטומטית אחרי {retries} שגיאות" if retries else ""
-            html(f'<div class="sql-label">איך חישבנו את זה</div>')
+            html('<div class="sql-label">איך חישבנו את זה</div>')
             st.code(answer.sql, language="sql", wrap_lines=True)
             html(f'<div class="meta">{answer.seconds:.1f} שניות · {len(answer.result):,} שורות · '
                  f'{escape(answer.model)}{fixed}</div>')
