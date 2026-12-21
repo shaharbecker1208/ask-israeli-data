@@ -1,30 +1,33 @@
-<p align="center"><img src="assets/logo.svg" width="88" alt="Ask Israeli Data logo"></p>
+<p align="center"><img src="assets/logo.svg" width="88" alt="Logo: a speech bubble holding a bar chart"></p>
 
-<h1 align="center">Ask Israeli Data</h1>
+<h1 align="center">שביל רכבי ישראל · Ask Israeli Data</h1>
 
 <p align="center"><a href="https://ask-israeli-data.streamlit.app/"><b>Try the live demo &rarr;</b></a></p>
 
-**Ask questions in Hebrew or English about the 4.2 million vehicles on Israel's roads, and get
-an answer, a chart and the SQL behind it.**
+**The 4.2 million vehicles on Israel's roads, told as a scrolling story, and open to any question
+in Hebrew or English: you get an answer, a chart and the SQL behind it.**
 
 Text-to-SQL over Israeli open data (Ministry of Transport, via data.gov.il), with a dbt semantic
 layer, a read-only SQL guard, an accuracy eval set and a right-to-left Hebrew UI.
 
-![Asking "the 10 most common brands" returns a bar chart and the SQL that produced it](docs/screenshots/ask-chart.png)
+![The opening screen: the site's name and 4,203,898 vehicles, counting up](docs/screenshots/story-hero.png)
 
 ## What it does
 
-- **Ask in plain language**, Hebrew or English: "כמה רכבים חשמליים יש על הכביש?", "Which Tesla
-  model is most common?"
-- **See the answer the right way**: a single number becomes a headline figure, a ranking becomes
-  a bar chart, everything else a table. Every answer can be downloaded as CSV.
-- **Always see the SQL** that produced the answer, so it can be checked rather than trusted.
-- **Explore without the LLM**: an overview dashboard, a table browser that shows the column docs
-  the model reads, and a SQL editor.
+- **Tells the data's story as you scroll.** Each surprising fact gets its own screen: made-in-China
+  cars going from 0.2% to 45% of new models, the color of almost every second car, a 480-car
+  photo finish between the two most common models. Numbers count up, bars grow and one chart stays
+  pinned while the years advance under your scroll. Every figure is computed from the data on load,
+  so the story stays true after a data refresh.
+- **Answers any question** in plain Hebrew or English: "כמה רכבים חשמליים יש על הכביש?", "Which
+  Tesla model is most common?". A single number becomes a headline figure, a ranking a bar chart,
+  everything else a table, and every answer can be downloaded as CSV.
+- **Always shows the SQL** that produced the answer, so it can be checked rather than trusted.
+- **For developers**: a table browser with the column docs the model reads, and a SQL editor.
 
-| A single number | Overview | What the model sees |
+| Pinned while you scroll | One idea per screen | Ask anything |
 |---|---|---|
-| ![Big-number answer](docs/screenshots/ask-number.png) | ![Overview dashboard](docs/screenshots/overview.png) | ![Table browser with dbt column docs](docs/screenshots/tables.png) |
+| ![Share of new cars made in China, by model year](docs/screenshots/story-china.png) | ![Propulsion mix of 2016 vs 2026 models](docs/screenshots/story-mix.png) | ![A question answered with a bar chart and its SQL](docs/screenshots/ask-chart.png) |
 
 ## How it works
 
@@ -105,6 +108,15 @@ Quirks the pipeline handles:
 - **Hybrids hide in `fuel_type`.** Regular hybrids are registered as petrol (`'בנזין'`); only
   `propulsion_technology` identifies them. The column docs tell the model so.
 
+Values that cannot be true are set to NULL in `stg_car_models`, and dbt tests keep them out:
+
+| Column | Cleaned | Why |
+|---|---|---|
+| `horsepower` | 999 | The field holds 3 digits, so 999 means "999 or more" (a Ferrari SF90 is about 1,000 hp). |
+| `total_weight_kg` | under 600 kg | Typos, such as an Audi Q7 at 286 kg. |
+| `engine_cc` | electric cars, under 50 cc | An EV has no engine displacement. |
+| `co2_wltp_g_km` | electric cars, under 5 g/km | No tailpipe; even the cleanest plug-in hybrid emits more. |
+
 ## Run it locally
 
 Windows / PowerShell, Python 3.10+.
@@ -146,13 +158,18 @@ gh release create data-<date> data/demo/warehouse.duckdb.gz --title "Demo data <
 Secrets (`GEMINI_API_KEY`, optionally `GEMINI_MODEL`) go in the app's Secrets on Streamlit Cloud,
 never in the repo.
 
+Free Streamlit apps sleep after about 12 hours without visitors. A scheduled GitHub Action
+(`.github/workflows/keep-awake.yml`) opens the app in a headless browser every 6 hours and
+wakes it if needed, so visitors don't land on a sleeping app.
+
 ## Project layout
 
 ```
 ingest/        find datasets on data.gov.il, download, load raw tables, package demo data
 dbt_project/   staging + marts models, tests, and the column docs (the semantic layer)
 app/           sql_guard, db, llm (Gemini/Ollama), schema_context, agent
-app/ui/        theme (RTL, palette), charts, pages
+app/ui/        theme (RTL, palette), the scrolling story (story.py + static/), charts, pages
+scripts/       keep_awake.py (used by the keep-awake workflow)
 evals/         eval questions with expected answers, runner, results
 ```
 
