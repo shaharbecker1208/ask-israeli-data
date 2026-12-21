@@ -251,14 +251,14 @@ def ask_page(con: duckdb.DuckDBPyConnection, schema: str, query) -> None:
 
 
 @st.cache_data(show_spinner=False)
-def _story_html(_query, updated: str, data_tag: str) -> str:
-    # `_query` is not hashed (leading underscore); `data_tag` makes a new data release
-    # rebuild the story.
+def _story_html(_query, updated: str, data_tag: str, design: str) -> str:
+    # `_query` is not hashed (leading underscore). A new data release (`data_tag`) or a
+    # change to the story's code or assets (`design`) rebuilds the story.
     return story.render(story.load_facts(_query, updated))
 
 
 def story_page(query, updated: str, data_tag: str) -> None:
-    st.html(_story_html(query, updated, data_tag), unsafe_allow_javascript=True)
+    st.html(_story_html(query, updated, data_tag, story.design_version()), unsafe_allow_javascript=True)
     with st.container(key="story_ask"):
         question_box("story_question")
 

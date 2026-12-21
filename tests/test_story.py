@@ -19,3 +19,13 @@ def test_phase_steps_label_each_phase_with_its_years():
     assert steps.count("data-step") == 2
     assert 'data-name="2019–2020 · נקודת המוצא"' in steps and 'data-val="145"' in steps
     assert 'data-name="2021 · הצלילה"' in steps
+
+
+def test_design_version_changes_with_the_story_assets(tmp_path, monkeypatch):
+    # A changed CSS file must give a new cache key, so a push shows without a reboot.
+    for name in ("story.css", "story.js"):
+        (tmp_path / name).write_text("a", encoding="utf-8")
+    monkeypatch.setattr(story, "STATIC", tmp_path)
+    before = story.design_version()
+    (tmp_path / "story.css").write_text("b", encoding="utf-8")
+    assert story.design_version() != before

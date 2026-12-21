@@ -7,6 +7,7 @@ which st.html gives with unsafe_allow_javascript=True. The JS is ours, never use
 """
 
 import base64
+import hashlib
 import math
 from dataclasses import dataclass
 from html import escape
@@ -416,6 +417,16 @@ def _topo_map() -> str:
            '<g fill="none" stroke="#064f6e" stroke-opacity="0.07" stroke-width="1.4">'
            + "".join(rings) + "</g></svg>")
     return "data:image/svg+xml;base64," + base64.b64encode(svg.encode()).decode()
+
+
+def design_version() -> str:
+    """A fingerprint of the story's code, CSS and JS. The rendered story is cached, and
+    Streamlit only notices changes to the cached function itself, so this goes into
+    the cache key: a pushed design change then shows without rebooting the app."""
+    h = hashlib.sha256()
+    for path in (Path(__file__), STATIC / "story.css", STATIC / "story.js"):
+        h.update(path.read_bytes())
+    return h.hexdigest()[:12]
 
 
 def render(f: Facts) -> str:
