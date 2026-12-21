@@ -81,7 +81,7 @@ def load_facts(query, updated: str) -> Facts:
         WHERE color IS NOT NULL AND color <> 'אחר' GROUP BY 1 ORDER BY 2, 1 LIMIT 4""")
     mix = query(f"""
         SELECT production_year AS year, propulsion_technology AS kind, count(*) AS n FROM {v}
-        WHERE production_year IN ({MIX_BASE_YEAR}, {latest}) AND propulsion_technology IS NOT NULL
+        WHERE production_year BETWEEN {MIX_BASE_YEAR} AND {latest} AND propulsion_technology IS NOT NULL
         GROUP BY 1, 2""")
     power = query(f"""
         SELECT brand, mode(commercial_name) AS model, max(horsepower) AS hp,
@@ -151,13 +151,13 @@ def _china(f: Facts) -> str:
     first, last = rows.iloc[0], rows.iloc[-1]
     peak = max(rows.pct.max(), 1)
     bars = "".join(
-        f'<div class="col" data-year="{int(r.year)}" data-pct="{r.pct}">'
+        f'<div class="col" data-step data-year="{int(r.year)}" data-val="{r.pct}%">'
         f'<div class="col-bar" style="--h:{r.pct / peak:.3f}"></div>'
         f'<div class="col-year">{str(int(r.year))[2:]}\'</div></div>'
         for r in rows.itertuples()
     )
     return f"""
-<section class="chapter scrolly" style="--steps:{len(rows)}">
+<section class="chapter scrolly" data-kind="cols" style="--steps:{len(rows)}">
   <div class="sticky">
     <div class="copy">
       <div class="kicker">תחנה 1 · מאיפה הם מגיעים</div>
@@ -174,59 +174,72 @@ def _china(f: Facts) -> str:
 
 
 def _colors(f: Facts) -> str:
-    # 100 dots, one per percent: the top colours by share, the rest faint.
+    # 100 dots, one per percent. Pinned: each scroll step paints the next colour in.
     shares = [round(p) for p in f.colors.pct]
     dots = []
     for rank, share in enumerate(shares):
-        dots += [f'<i class="dot c{rank}"></i>'] * share
+        dots += [f'<i class="dot c{rank}" data-rank="{rank}"></i>'] * share
     dots += ['<i class="dot rest"></i>'] * max(0, 100 - len(dots))
     legend = "".join(
-        f'<li><i class="dot c{i}"></i>{escape(r.color)} <b>{r.pct}%</b></li>'
+        f'<li data-step data-val="{r.pct}%" data-name="{escape(r.color)}">'
+        f'<i class="dot c{i}"></i>{escape(r.color)} <b>{r.pct}%</b></li>'
         for i, r in enumerate(f.colors.itertuples())
     )
+    first = f.colors.iloc[0]
     rare = " · ".join(f"{_n(r.n)} ב{escape(r.color)}" for r in f.rare_colors.itertuples())
     return f"""
-<section class="chapter split">
-  <div class="copy">
-    <div class="kicker rv">תחנה 2 · צבע</div>
-    <h2 class="rv">כמעט כל רכב שני<br>הוא {escape(f.top_color)}.</h2>
-    <p class="rv"><b>{f.top_color_pct}%</b> מהרכבים בישראל רשומים בצבע "{escape(f.top_color)}".
-    ברכבים חשמליים זה מגיע ל-{f.top_color_ev_pct}%.</p>
-    <ul class="legend rv">{legend}</ul>
-    <p class="aside rv">ובקצה השני של הפלטה: {rare}.</p>
+<section class="chapter scrolly sc-colors" data-kind="colors" style="--steps:{len(f.colors)}">
+  <div class="sticky">
+    <div class="copy">
+      <div class="kicker">תחנה 2 · צבע</div>
+      <h2>כמעט כל רכב שני<br>הוא {escape(f.top_color)}.</h2>
+      <div class="ticker"><span class="t-pct">{first.pct}%</span>
+        <span class="t-label">מהרכבים בצבע <span class="t-name">{escape(first.color)}</span></span></div>
+      <ul class="legend">{legend}</ul>
+      <p class="aside">ברכבים חשמליים ה{escape(f.top_color)} מגיע ל-{f.top_color_ev_pct}%.
+      ובקצה השני של הפלטה: {rare}.</p>
+    </div>
+    <div class="viz dots" role="img" aria-label="מאה נקודות, כל אחת אחוז מהרכבים לפי צבע">{"".join(dots)}</div>
   </div>
-  <div class="viz dots rv" role="img" aria-label="מאה נקודות, כל אחת אחוז מהרכבים לפי צבע">{"".join(dots)}</div>
 </section>"""
 
 
 def _mix(f: Facts) -> str:
     mix = f.mix
-    latest = int(mix.year.max())
+    years = sorted(int(y) for y in mix.year.unique())
+    latest = years[-1]
 
-    def bar(year: int) -> tuple[str, dict]:
+    def shares(year: int) -> dict:
         part = mix[mix.year == year].set_index("kind").n
         total = part.sum()
-        shares = {kind: 100 * part.get(kind, 0) / total for kind, _ in PROPULSION}
-        segs = "".join(
-            f'<span class="seg s{i}" style="--w:{shares[kind]:.2f}%" title="{label} {shares[kind]:.0f}%"></span>'
-            for i, (kind, label) in enumerate(PROPULSION)
-        )
-        row = f'<div class="stack-row"><div class="stack-year">{year}</div><div class="stack">{segs}</div></div>'
-        return row, shares
+        return {kind: 100 * part.get(kind, 0) / total for kind, _ in PROPULSION}
 
-    old_bar, _ = bar(MIX_BASE_YEAR)
-    new_bar, new = bar(latest)
+    cols = []
+    for year in years:
+        s = shares(year)
+        # column-reverse in CSS stacks the first segment (regular engine) at the bottom.
+        segs = "".join(f'<span class="seg s{i}" style="--h:{s[kind]:.2f}%"></span>'
+                       for i, (kind, _) in enumerate(PROPULSION))
+        cols.append(f'<div class="col" data-step data-year="{year}" data-val="{s[PROPULSION[0][0]]:.0f}%">'
+                    f'<div class="col-stack">{segs}</div><div class="col-year">{str(year)[2:]}\'</div></div>')
+    new = shares(latest)
     legend = "".join(
         f'<li><i class="sw s{i}"></i>{label} <b>{new[kind]:.0f}%</b></li>' for i, (kind, label) in enumerate(PROPULSION)
     )
-    regular = new["הנעה רגילה"]
+    regular = new[PROPULSION[0][0]]
+    first = shares(years[0])[PROPULSION[0][0]]
     return f"""
-<section class="chapter band">
-  <div class="kicker rv">תחנה 3 · מה מניע אותם</div>
-  <h2 class="rv">רק {regular:.0f}% מרכבי {latest}<br>נוסעים על מנוע רגיל בלבד.</h2>
-  <p class="rv">ב-{MIX_BASE_YEAR} כמעט כולם. היום רוב הרכבים החדשים היברידיים, פלאג-אין או חשמליים.</p>
-  <div class="viz stacks rv">{old_bar}{new_bar}</div>
-  <ul class="legend rv">{legend}</ul>
+<section class="chapter scrolly band" data-kind="cols" style="--steps:{len(years)}">
+  <div class="sticky">
+    <div class="copy">
+      <div class="kicker">תחנה 3 · מה מניע אותם</div>
+      <h2>רק {regular:.0f}% מרכבי {latest}<br>נוסעים על מנוע רגיל.</h2>
+      <div class="ticker"><span class="t-pct">{first:.0f}%</span>
+        <span class="t-label">מרכבי <span class="t-year">{years[0]}</span> עם מנוע רגיל בלבד</span></div>
+      <ul class="legend">{legend}</ul>
+    </div>
+    <div class="viz cols mix-cols" role="img" aria-label="סוג ההנעה של הרכבים לפי שנת ייצור">{"".join(cols)}</div>
+  </div>
 </section>"""
 
 
@@ -295,31 +308,38 @@ def _co2(f: Facts) -> str:
     rows = f.co2_by_year
     first, last = rows.iloc[0], rows.iloc[-1]
     drop = 100 * (first.co2 - last.co2) / first.co2
-    lo, hi = rows.co2.min() * 0.85, rows.co2.max() * 1.05
-    w, h = 600, 260
+    lo, hi = rows.co2.min() * 0.92, rows.co2.max() * 1.03
+    w, h = 600, 360
     # RTL time axis: the first year on the right, the latest on the left.
     pts = [(w - i * w / (len(rows) - 1), h - (r.co2 - lo) / (hi - lo) * h) for i, r in enumerate(rows.itertuples())]
     path = "M" + " L".join(f"{x:.1f},{y:.1f}" for x, y in pts)
+    # How far along the line each point sits (0..1), so a scroll step can draw up to it.
+    seg = [0.0] + [math.dist(a, b) for a, b in zip(pts, pts[1:], strict=False)]
+    cum = [sum(seg[: i + 1]) for i in range(len(seg))]
     years = "".join(f'<text x="{x:.1f}" y="{h + 26}">{int(r.year)}</text>'
                     for (x, _), r in zip(pts, rows.itertuples(), strict=True))
-    ends = (f'<circle cx="{pts[0][0]:.1f}" cy="{pts[0][1]:.1f}" r="6"/>'
-            f'<circle class="end" cx="{pts[-1][0]:.1f}" cy="{pts[-1][1]:.1f}" r="7"/>'
-            f'<text class="val" x="{pts[0][0] - 12:.1f}" y="{pts[0][1] - 14:.1f}">{int(first.co2)}</text>'
-            f'<text class="val" x="{pts[-1][0] + 12:.1f}" y="{pts[-1][1] - 14:.1f}">{int(last.co2)}</text>')
+    dots = "".join(f'<circle class="pt" cx="{x:.1f}" cy="{y:.1f}" r="7"/>' for x, y in pts)
+    steps = "".join(f'<li data-step data-year="{int(r.year)}" data-val="{int(r.co2)}" data-f="{c / cum[-1]:.4f}"></li>'
+                    for r, c in zip(rows.itertuples(), cum, strict=True))
     # st.html strips inline <svg>, so the markup travels in a data attribute and
     # story.js inserts it (see "Inline SVG" there).
     svg = (f'<svg viewBox="-30 -40 {w + 60} {h + 80}"><path d="{path}" pathLength="1"/>'
-           f'{ends}<g class="years">{years}</g></svg>')
+           f'{dots}<g class="years">{years}</g></svg>')
     return f"""
-<section class="chapter split">
-  <div class="copy">
-    <div class="kicker rv">תחנה 7 · אוויר</div>
-    <h2 class="rv">{drop:.0f}% פחות CO₂<br>בתוך {int(last.year - first.year)} שנים.</h2>
-    <p class="rv">רכב חדש עם מנוע פולט בממוצע {int(last.co2)} גרם CO₂ לק"מ, לעומת {int(first.co2)} ב-{int(first.year)}.
-    (רכבים חשמליים לא פולטים בכלל, ולכן לא נכללים בממוצע.)</p>
+<section class="chapter scrolly sc-line" data-kind="line" style="--steps:{len(rows)}">
+  <div class="sticky">
+    <div class="copy">
+      <div class="kicker">תחנה 7 · אוויר</div>
+      <h2>{drop:.0f}% פחות CO₂<br>בתוך {int(last.year - first.year)} שנים.</h2>
+      <div class="ticker"><span class="t-pct">{int(first.co2)}</span>
+        <span class="t-label">גרם CO₂ לק"מ, בממוצע לרכב חדש משנת
+          <span class="t-year">{int(first.year)}</span></span></div>
+      <p class="aside">רכבים חשמליים לא פולטים בכלל, ולכן לא נכללים בממוצע.</p>
+    </div>
+    <div class="viz line" role="img" aria-label="פליטת CO2 ממוצעת לפי שנת ייצור"
+         data-svg="{escape(svg)}"></div>
+    <ol class="steps" hidden>{steps}</ol>
   </div>
-  <div class="viz line rv" role="img" aria-label="פליטת CO2 ממוצעת לפי שנת ייצור"
-       data-svg="{escape(svg)}"></div>
 </section>"""
 
 

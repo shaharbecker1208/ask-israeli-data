@@ -37,7 +37,6 @@
   root.querySelectorAll("[data-svg]").forEach((el) => { if (!el.firstChild) el.innerHTML = el.dataset.svg; });
 
   // ---- Reveal on scroll ----
-  root.querySelectorAll(".dots .dot").forEach((d, i) => d.style.setProperty("--i", i));
   const io = new IntersectionObserver((entries) => {
     for (const e of entries) {
       if (!e.isIntersecting) continue;
@@ -54,24 +53,37 @@
     if (target) target.scrollIntoView({ behavior: reduce ? "auto" : "smooth", block: "center" });
   }));
 
-  // ---- Pinned China chart: scroll progress picks the year ----
-  const scrolly = root.querySelector(".scrolly");
-  const cols = scrolly ? [...scrolly.querySelectorAll(".col")] : [];
-  const pct = scrolly && scrolly.querySelector(".t-pct");
-  const year = scrolly && scrolly.querySelector(".t-year");
-  let last = -1;
+  // ---- Pinned stations: a tall section whose screen stays put while you scroll ----
+  // Scroll progress through the section picks a step (a year, a colour); each step
+  // element carries what the ticker shows (data-val, data-year, data-name).
+  const pinned = [...root.querySelectorAll(".scrolly")].map((sec) => ({
+    sec, kind: sec.dataset.kind, steps: [...sec.querySelectorAll("[data-step]")], last: -1,
+    val: sec.querySelector(".t-pct"), year: sec.querySelector(".t-year"), name: sec.querySelector(".t-name"),
+    dots: [...sec.querySelectorAll(".dot[data-rank]")], path: sec.querySelector(".line path"),
+    pts: () => [...sec.querySelectorAll(".line .pt")],  // inserted from data-svg, so look them up late
+  }));
+  const showStep = (s, idx) => {
+    const step = s.steps[idx];
+    s.steps.forEach((el, i) => { el.classList.toggle("on", i <= idx); el.classList.toggle("now", i === idx); });
+    if (s.val && step.dataset.val) s.val.textContent = step.dataset.val;
+    if (s.year && step.dataset.year) s.year.textContent = step.dataset.year;
+    if (s.name && step.dataset.name) s.name.textContent = step.dataset.name;
+    if (s.kind === "colors") s.dots.forEach((d) => d.classList.toggle("lit", +d.dataset.rank <= idx));
+    if (s.kind === "line" && s.path) {
+      s.path.style.strokeDashoffset = 1 - parseFloat(step.dataset.f);
+      s.pts().forEach((c, i) => { c.classList.toggle("on", i <= idx); c.classList.toggle("now", i === idx); });
+    }
+  };
   const onScroll = () => {
     walkTrail();
-    if (!scrolly) return;
-    const r = scrolly.getBoundingClientRect();
-    const span = r.height - window.innerHeight;
-    const p = Math.min(1, Math.max(0, -r.top / span));
-    const idx = Math.min(cols.length - 1, Math.floor(p * cols.length));
-    if (idx === last) return;
-    last = idx;
-    cols.forEach((c, i) => { c.classList.toggle("on", i <= idx); c.classList.toggle("now", i === idx); });
-    pct.textContent = cols[idx].dataset.pct + "%";
-    year.textContent = cols[idx].dataset.year;
+    for (const s of pinned) {
+      if (!s.steps.length) continue;
+      const r = s.sec.getBoundingClientRect();
+      const span = r.height - window.innerHeight;
+      const p = Math.min(1, Math.max(0, -r.top / span));
+      const idx = Math.min(s.steps.length - 1, Math.floor(p * s.steps.length));
+      if (idx !== s.last) { s.last = idx; showStep(s, idx); }
+    }
   };
 
   // ---- The trail: a marked path from the trailhead down through every station ----
