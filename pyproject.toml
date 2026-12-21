@@ -1,0 +1,13 @@
+# Tool settings only; the app is run from source (see README), not installed as a package.
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]
+
+[tool.ruff]
+line-length = 120
+target-version = "py310"
+
+[tool.ruff.lint]
+# pycodestyle errors, pyflakes, import order, bugbear, pyupgrade, simplify
+select = ["E", "F", "I", "B", "UP", "SIM"]
