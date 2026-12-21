@@ -1,7 +1,6 @@
-"""The four pages of the app: Ask (home), Overview, Tables and SQL."""
+"""The app's pages: the story (home), Ask, and a low-key page for developers."""
 
 import time
-from datetime import date
 from html import escape
 
 import duckdb
@@ -14,13 +13,16 @@ from app.config import MAX_QUESTIONS_PER_SESSION
 from app.llm import ProviderBusyError, get_llm
 from app.schema_context import load_docs
 from app.sql_guard import UnsafeSQLError
+from app.ui import story
 from app.ui.charts import bar_chart, choose_visual, format_number, line_chart, rtl_table
+
+PAGES = ["הסיפור", "שאלו", "למפתחים"]
+ASK_PAGE = PAGES[1]
 
 SUGGESTIONS = [
     "כמה רכבים חשמליים יש על הכביש?",
     "10 המותגים הנפוצים ביותר",
     "רכבים חשמליים לפי שנת ייצור",
-    "מה צבע הרכב הנפוץ ביותר?",
     "איזה מותג מוביל ברכבים היברידיים?",
     "Which Tesla model is most common?",
 ]
@@ -57,36 +59,45 @@ def html(markup: str) -> None:
     st.markdown(markup, unsafe_allow_html=True)
 
 
-def kpi(label: str, value: str, note: str = "", share: float | None = None, css_class: str = "") -> None:
-    bar = f'<div class="kpi-bar"><span style="width:{min(max(share, 0), 1) * 100:.1f}%"></span></div>' if share is not None else ""
-    html(
-        f'<div class="kpi {css_class}"><div class="kpi-label">{escape(label)}</div>'
-        f'<div class="kpi-value">{escape(value)}</div>'
-        f'<div class="kpi-note">{escape(note)}</div>{bar}</div>'
-    )
-
-
 def show_table(df: pd.DataFrame, height: int | None = None) -> None:
     kwargs = {"height": height} if height else {}
     st.dataframe(rtl_table(df), hide_index=True, width="stretch", **kwargs)
 
 
-def chart_card(title: str, df: pd.DataFrame, label: str, value: str, horizontal: bool = True,
-               height: int | None = None) -> None:
-    with st.container(border=True):
-        html(f'<div class="answer-title">{escape(title)}</div>')
-        st.altair_chart(bar_chart(df, label, value, horizontal, height=height), width="stretch")
-        with st.expander("הצגה כטבלה"):
-            show_table(df)
+def page_header(title: str, lead: str) -> None:
+    html(f'<div class="page-title">{escape(title)}</div><div class="page-lead">{escape(lead)}</div>')
 
 
-# --- Ask (home) ----------------------------------------------------------------
+# --- Asking ----------------------------------------------------------------------
+# Questions can start on the story page or the Ask page; both hand the question to
+# the Ask page through session_state["pending"], which runs it and shows the answer.
 
 
-def _on_suggestion() -> None:
-    if st.session_state.get("suggestion"):
-        st.session_state.pending = st.session_state.suggestion
-        st.session_state.suggestion = None  # let the same chip be tapped again later
+def _go_ask(question: str | None) -> None:
+    if question and question.strip():
+        st.session_state.pending = question.strip()
+        st.session_state.nav = ASK_PAGE  # allowed: callbacks run before widgets are drawn
+
+
+def _on_submit(key: str) -> None:
+    _go_ask(st.session_state.get(key))
+
+
+def _on_suggestion(key: str) -> None:
+    _go_ask(st.session_state.get(key))
+    st.session_state[key] = None  # let the same suggestion be picked again later
+
+
+def question_box(key: str) -> None:
+    """The question field with its button and suggestions. Both submit via callbacks,
+    because changing the page (session_state.nav) is only allowed there."""
+    with st.form(f"form_{key}", border=False):
+        field, button = st.columns([6, 1], vertical_alignment="bottom")
+        field.text_input("שאלה", key=key, label_visibility="collapsed",
+                         placeholder="למשל: כמה טויוטות משנת 2020 יש על הכביש?")
+        button.form_submit_button("שאלו", type="primary", width="stretch", on_click=_on_submit, args=(key,))
+    st.pills("הצעות", SUGGESTIONS, key=f"{key}_suggestion", on_change=_on_suggestion,
+             args=(f"{key}_suggestion",), label_visibility="collapsed")
 
 
 def _run_question(question: str, con: duckdb.DuckDBPyConnection, schema: str) -> Answer:
@@ -120,11 +131,11 @@ def _render_visual(answer: Answer) -> None:
 
 
 def render_answer(answer: Answer) -> None:
-    with st.container(border=True):
+    with st.container(key=f"answer_{id(answer)}"):
         title = answer.title or answer.question
         # Show the question above the title only when the title rephrases it.
         question_line = f'<div class="answer-q">{escape(answer.question)}</div>' if title.strip() != answer.question.strip() else ""
-        html(f'{question_line}<div class="answer-title">{escape(title)}</div>')
+        html(f'<div class="answer-head">{question_line}<div class="answer-title">{escape(title)}</div></div>')
         if not answer.ok:
             html(f'<div class="notice">{escape(answer.error or "לא התקבלה תשובה.")}</div>')
             if answer.attempts:
@@ -135,52 +146,35 @@ def render_answer(answer: Answer) -> None:
                             st.code(attempt.sql, language="sql")
             return
 
-        # In RTL, the first column renders on the right: the answer, then its SQL.
+        # In RTL, the first column renders on the right: the answer, then the SQL behind it.
         main, side = st.columns([3, 2], gap="large")
         with main:
             _render_visual(answer)
             if answer.explanation:
                 html(f'<div class="explain">{escape(answer.explanation)}</div>')
         with side:
-            html('<div class="sql-label">השאילתה שהורצה</div>')
+            retries = len(answer.attempts) - 1
+            fixed = f" · תוקן אוטומטית אחרי {retries} שגיאות" if retries else ""
+            html(f'<div class="sql-label">איך חישבנו את זה</div>')
             st.code(answer.sql, language="sql", wrap_lines=True)
+            html(f'<div class="meta">{answer.seconds:.1f} שניות · {len(answer.result):,} שורות · '
+                 f'{escape(answer.model)}{fixed}</div>')
 
-        retries = len(answer.attempts) - 1
-        chips = [f"{answer.seconds:.1f} שניות", answer.model, f"{len(answer.result):,} שורות"]
-        chips_html = "".join(f'<span class="chip">{escape(c)}</span>' for c in chips)
-        if retries:
-            chips_html += f'<span class="chip warm">תוקן אוטומטית אחרי {retries} שגיאות</span>'
-        html(f'<div class="meta-row">{chips_html}</div>')
-
+        tools = st.columns([1, 1, 4])
         if choose_visual(answer.result).kind != "table" and answer.result.shape != (1, 1):
-            with st.expander("הצגה כטבלה"):
+            with tools[0].popover("טבלה"):
                 show_table(answer.result)
-        st.download_button(
-            "הורדת CSV", answer.result.to_csv(index=False).encode("utf-8-sig"),
+        tools[1].download_button(
+            "CSV", answer.result.to_csv(index=False).encode("utf-8-sig"),
             file_name="answer.csv", mime="text/csv", key=f"dl-{id(answer)}",
         )
 
 
-def ask_page(con: duckdb.DuckDBPyConnection, schema: str, vehicles: int) -> None:
+def ask_page(con: duckdb.DuckDBPyConnection, schema: str) -> None:
     history: list[Answer] = st.session_state.setdefault("history", [])
+    page_header("שאלו את הנתונים", "בעברית או באנגלית. התשובה מגיעה עם הגרף והשאילתה שמאחוריה.")
 
-    html(
-        '<div class="hero-title">שאלו כל דבר על <span class="accent">רכבי ישראל</span></div>'
-        f'<div class="hero-sub">{vehicles / 1e6:.1f} מיליון רכבים ממאגר משרד התחבורה. '
-        "שואלים בעברית או באנגלית ומקבלים תשובה, גרף, והשאילתה שמאחוריהם.</div>"
-    )
-
-    with st.form("ask", border=False, clear_on_submit=False):
-        field, button = st.columns([6, 1], vertical_alignment="bottom")
-        question = field.text_input(
-            "שאלה", key="question_input", label_visibility="collapsed",
-            placeholder="למשל: כמה טויוטות משנת 2020 יש על הכביש?",
-        )
-        submitted = button.form_submit_button("שאל", type="primary", width="stretch")
-    st.pills("נסו לשאול", SUGGESTIONS, key="suggestion", on_change=_on_suggestion, label_visibility="collapsed")
-
-    if submitted and question.strip():
-        st.session_state.pending = question.strip()
+    question_box("question_input")
 
     pending = st.session_state.pop("pending", None)
     if pending:
@@ -190,22 +184,11 @@ def ask_page(con: duckdb.DuckDBPyConnection, schema: str, vehicles: int) -> None
                  "רעננו את הדף מאוחר יותר כדי לשאול שוב.</div>")
         else:
             st.session_state.questions_asked = used + 1
-            with st.spinner("כותב שאילתה ומריץ אותה על המאגר..."):
+            with st.spinner("מחפשים את התשובה בין מיליוני רכבים..."):
                 history.insert(0, _run_question(pending, con, schema))
 
     if not history:
-        html('<div class="section-title">איך זה עובד</div>')
-        cols = st.columns(3)
-        steps = [
-            ("1", "שואלים", "בשפה חופשית, בעברית או באנגלית."),
-            ("2", "המודל כותב SQL", "על בסיס תיעוד העמודות, ונבדק שהשאילתה לקריאה בלבד."),
-            ("3", "מקבלים תשובה", "מספר, גרף או טבלה, יחד עם השאילתה המלאה."),
-        ]
-        for col, (num, title, text) in zip(cols, steps):
-            with col:
-                kpi(f"שלב {num}", title, text, css_class="step")
         return
-
     render_answer(history[0])
     if len(history) > 1:
         html('<div class="section-title">שאלות קודמות</div>')
@@ -214,59 +197,35 @@ def ask_page(con: duckdb.DuckDBPyConnection, schema: str, vehicles: int) -> None
                 render_answer(old)
 
 
-# --- Overview --------------------------------------------------------------------
+# --- Story (home) -------------------------------------------------------------------
 
 
-def overview_page(query) -> None:
-    html('<div class="hero-title" style="font-size:2.4rem">סקירה</div>'
-         '<div class="hero-sub">התמונה הגדולה של צי הרכב בישראל.</div>')
-    stats = query(
-        f"""
-        SELECT count(*) AS vehicles,
-               count(DISTINCT brand) AS brands,
-               avg(CASE WHEN fuel_type = 'חשמל' THEN 1 ELSE 0 END) AS ev_share,
-               avg({date.today().year} - production_year) AS avg_age
-        FROM marts.vehicles
-        """
-    ).iloc[0]
-    c1, c2, c3, c4 = st.columns(4)
-    with c1:
-        kpi("רכבים רשומים", f"{int(stats.vehicles):,}", "פרטיים ומסחריים")
-    with c2:
-        kpi("מותגים", f"{int(stats.brands):,}", "על הכביש היום")
-    with c3:
-        kpi("חשמליים", f"{stats.ev_share * 100:.1f}%", "מכלל הרכבים", share=stats.ev_share)
-    with c4:
-        kpi("גיל ממוצע", f"{stats.avg_age:.1f}", "שנים מאז הייצור")
-
-    chart_card("10 המותגים הנפוצים", query(
-        'SELECT brand AS "מותג", count(*) AS "רכבים" FROM marts.vehicles '
-        "WHERE brand IS NOT NULL GROUP BY 1 ORDER BY 2 DESC LIMIT 10"), "מותג", "רכבים")
-
-    # Two short category charts side by side: similar row counts keep the cards level.
-    left, right = st.columns(2, gap="medium")
-    with left:
-        chart_card("לפי סוג הנעה", query(
-            'SELECT propulsion_technology AS "הנעה", count(*) AS "רכבים" FROM marts.vehicles '
-            "WHERE propulsion_technology IS NOT NULL GROUP BY 1 ORDER BY 2 DESC"), "הנעה", "רכבים", height=190)
-    with right:
-        chart_card("לפי סוג בעלות", query(
-            'SELECT ownership_type AS "בעלות", count(*) AS "רכבים" FROM marts.vehicles '
-            "GROUP BY 1 ORDER BY 2 DESC"), "בעלות", "רכבים", height=190)
-    chart_card("רכבים חשמליים לפי שנת ייצור", query(
-        'SELECT production_year AS "שנה", count(*) AS "רכבים" FROM marts.vehicles '
-        "WHERE fuel_type = 'חשמל' AND production_year >= 2015 GROUP BY 1 ORDER BY 1"), "שנה", "רכבים", horizontal=False)
-    chart_card("כל הרכבים לפי שנת ייצור", query(
-        'SELECT production_year AS "שנה", count(*) AS "רכבים" FROM marts.vehicles '
-        "WHERE production_year >= 2000 GROUP BY 1 ORDER BY 1"), "שנה", "רכבים", horizontal=False)
+@st.cache_data(show_spinner=False)
+def _story_html(_query, updated: str) -> str:
+    # `_query` is not hashed (leading underscore); the data only changes on redeploy.
+    return story.render(story.load_facts(_query, updated))
 
 
-# --- Tables ----------------------------------------------------------------------
+def story_page(query, updated: str) -> None:
+    st.html(_story_html(query, updated), unsafe_allow_javascript=True)
+    with st.container(key="story_ask"):
+        question_box("story_question")
 
 
-def tables_page(con: duckdb.DuckDBPyConnection, query) -> None:
-    html('<div class="hero-title" style="font-size:2.4rem">טבלאות</div>'
-         '<div class="hero-sub">אלו הטבלאות והעמודות שהמודל רואה. התיאורים מגיעים מתיעוד dbt.</div>')
+# --- For developers ---------------------------------------------------------------
+
+
+def dev_page(con: duckdb.DuckDBPyConnection, query) -> None:
+    page_header("למפתחים", "מתחת למכסה: הטבלאות שהמודל רואה, ועורך SQL לשאילתות משלכם. "
+                "כל שאילתה נבדקת (SELECT או WITH בלבד) והחיבור למאגר לקריאה בלבד.")
+    sql_tab, tables_tab = st.tabs(["SQL", "טבלאות"])
+    with sql_tab:
+        _sql_editor(con)
+    with tables_tab:
+        _tables(con, query)
+
+
+def _tables(con: duckdb.DuckDBPyConnection, query) -> None:
     docs = {m["name"]: m for m in load_docs()}
     tables = db.list_tables(con)
     names = [f"{r.table_schema}.{r.table_name}" for r in tables.itertuples()]
@@ -286,37 +245,23 @@ def tables_page(con: duckdb.DuckDBPyConnection, query) -> None:
     cols["description"] = cols["column_name"].map(descriptions).fillna("")
     cols = cols.rename(columns={"column_name": "עמודה", "data_type": "סוג", "description": "תיאור"})
 
-    with st.container(border=True):
-        html(f'<div class="answer-title">{escape(choice)}</div>'
-             f'<div class="explain">{escape(" ".join(doc.get("description", "").split()))}</div>'
-             f'<div class="meta-row"><span class="chip">{row_count:,} שורות</span>'
-             f'<span class="chip">{len(cols)} עמודות</span></div>')
-    with st.container(border=True):
-        html('<div class="sql-label">עמודות</div>')
-        show_table(cols, height=min(560, 38 + 35 * len(cols)))
-    with st.container(border=True):
-        html('<div class="sql-label">50 שורות ראשונות</div>')
-        show_table(query(f'SELECT * FROM "{schema}"."{table}"', 50), height=420)
+    html(f'<div class="explain">{escape(" ".join(doc.get("description", "").split()))}</div>'
+         f'<div class="meta">{row_count:,} שורות · {len(cols)} עמודות</div>')
+    show_table(cols, height=min(560, 38 + 35 * len(cols)))
+    html('<div class="sql-label">50 שורות ראשונות</div>')
+    show_table(query(f'SELECT * FROM "{schema}"."{table}"', 50), height=420)
 
 
-# --- SQL ---------------------------------------------------------------------------
-
-
-def sql_page(con: duckdb.DuckDBPyConnection) -> None:
-    html('<div class="hero-title" style="font-size:2.4rem">SQL</div>'
-         '<div class="hero-sub">כתבו שאילתה בעצמכם. כל שאילתה נבדקת (SELECT או WITH בלבד), '
-         "מוגבלת ל-1,000 שורות, והחיבור למאגר לקריאה בלבד.</div>")
+def _sql_editor(con: duckdb.DuckDBPyConnection) -> None:
     example = st.pills("דוגמאות", list(SQL_EXAMPLES), key="sql_example", label_visibility="collapsed")
     if example and st.session_state.get("_loaded_example") != example:
         # Load an example only when the choice changes, so edits are not overwritten.
         st.session_state._loaded_example = example
         st.session_state.sql_text = SQL_EXAMPLES[example].strip()
 
-    with st.container(border=True):
-        sql = st.text_area("SQL", key="sql_text", height=200, label_visibility="collapsed",
-                           placeholder="SELECT ... FROM marts.vehicles ...")
-        run = st.button("הרצה", type="primary")
-    if not run:
+    sql = st.text_area("SQL", key="sql_text", height=200, label_visibility="collapsed",
+                       placeholder="SELECT ... FROM marts.vehicles ...")
+    if not st.button("הרצה", type="primary"):
         return
     try:
         started = time.perf_counter()
@@ -328,10 +273,8 @@ def sql_page(con: duckdb.DuckDBPyConnection) -> None:
     except duckdb.Error as exc:
         html(f'<div class="notice">שגיאת DuckDB: {escape(str(exc))}</div>')
         return
-    with st.container(border=True):
-        html(f'<div class="meta-row"><span class="chip">{len(result):,} שורות</span>'
-             f'<span class="chip">{elapsed:.2f} שניות</span></div>')
-        show_table(result, height=min(480, 38 + 35 * len(result)))
-        html('<div class="sql-label">השאילתה שהורצה</div>')
-        st.code(executed, language="sql")
-        st.download_button("הורדת CSV", result.to_csv(index=False).encode("utf-8-sig"), "result.csv", "text/csv")
+    html(f'<div class="meta">{len(result):,} שורות · {elapsed:.2f} שניות</div>')
+    show_table(result, height=min(480, 38 + 35 * len(result)))
+    html('<div class="sql-label">השאילתה שהורצה</div>')
+    st.code(executed, language="sql")
+    st.download_button("הורדת CSV", result.to_csv(index=False).encode("utf-8-sig"), "result.csv", "text/csv")

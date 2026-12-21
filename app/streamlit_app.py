@@ -1,11 +1,10 @@
-"""Ask Israeli Data: Streamlit entry point.
+"""Shvil Rechvei Israel (Ask Israeli Data): Streamlit entry point.
 
 Run from the project root:
     streamlit run app/streamlit_app.py
 """
 
 import sys
-from html import escape
 from pathlib import Path
 
 # `streamlit run` puts this file's folder on sys.path, not the project root;
@@ -24,7 +23,7 @@ from app.ui import pages, theme  # noqa: E402
 REPO_URL = "https://github.com/shaharbecker1208/ask-israeli-data"
 AUTHOR_URL = "https://github.com/shaharbecker1208"
 
-st.set_page_config(page_title="שאלו את הנתונים · רכבי ישראל", page_icon=str(theme.LOGO_PNG), layout="wide")
+st.set_page_config(page_title="שביל רכבי ישראל", page_icon=str(theme.LOGO_PNG), layout="wide")
 theme.apply()
 
 
@@ -50,37 +49,27 @@ def query(sql: str, max_rows: int = DEFAULT_MAX_ROWS) -> pd.DataFrame:
 
 try:
     con = get_connection()
-    stats = query(
-        """
-        SELECT (SELECT count(*) FROM marts.vehicles) AS vehicles,
-               (SELECT max(source_modified_at) FROM raw._ingest_log) AS updated
-        """
-    ).iloc[0]
+    updated_raw = query("SELECT max(source_modified_at) AS updated FROM raw._ingest_log").iloc[0, 0]
 except (OSError, duckdb.Error) as exc:  # OSError covers a failed download
     st.error(f"לא ניתן לטעון את הנתונים: {exc}")
     st.stop()
 
-updated = str(stats.updated)[:10] if stats.updated else ""
+updated = str(updated_raw)[:10] if updated_raw else ""
 updated_he = ".".join(reversed(updated.split("-"))) if updated else "לא ידוע"
-pages.html(
-    '<div class="topbar">'
-    f'<div class="brand"><img class="brand-mark" src="{theme.LOGO_DATA_URI}" alt="">שאלו את הנתונים</div>'
-    f'<div class="topbar-meta">משרד התחבורה · עודכן {escape(updated_he)} · '
-    f'<a href="{REPO_URL}" target="_blank">GitHub</a></div>'
-    "</div>"
-)
 
-PAGES = ["שאלה", "סקירה", "טבלאות", "SQL"]
-page = st.segmented_control("ניווט", PAGES, default=PAGES[0], key="nav", label_visibility="collapsed") or PAGES[0]
+# Sticky top bar: the wordmark on the right, navigation on the left.
+with st.container(key="topnav", horizontal=True, vertical_alignment="center"):
+    pages.html(f'<div class="brand"><img class="brand-mark" src="{theme.LOGO_DATA_URI}" alt="">'
+               f"{theme.WORDMARK}</div>")
+    page = st.segmented_control("ניווט", pages.PAGES, default=pages.PAGES[0], key="nav",
+                                label_visibility="collapsed") or pages.PAGES[0]
 
-if page == "שאלה":
-    pages.ask_page(con, get_schema(), int(stats.vehicles))
-elif page == "סקירה":
-    pages.overview_page(query)
-elif page == "טבלאות":
-    pages.tables_page(con, query)
+if page == pages.PAGES[0]:
+    pages.story_page(query, updated_he)
+elif page == pages.ASK_PAGE:
+    pages.ask_page(con, get_schema())
 else:
-    pages.sql_page(con)
+    pages.dev_page(con, query)
 
 pages.html(
     '<div class="footer">'

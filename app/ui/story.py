@@ -1,0 +1,328 @@
+"""The home page story: surprising facts from the data, told one screen at a time.
+
+Every number is computed from the warehouse on load (and cached), so the story stays
+true after a data refresh. The page is one HTML block with its own CSS and JS
+(static/story.css, static/story.js): scroll-driven animations need real DOM access,
+which st.html gives with unsafe_allow_javascript=True. The JS is ours, never user input.
+"""
+
+from dataclasses import dataclass
+from html import escape
+from pathlib import Path
+
+import pandas as pd
+
+from app.ui.theme import WORDMARK
+
+STATIC = Path(__file__).parent / "static"
+
+# The registry's propulsion values, in the order they stack, with short display names.
+PROPULSION = [
+    ("הנעה רגילה", "מנוע רגיל"),
+    ("היברידי רגיל", "היברידי"),
+    ("PLUG IN", "פלאג-אין"),
+    ("רכב חשמלי", "חשמלי"),
+]
+MIX_BASE_YEAR = 2016
+
+
+@dataclass
+class Facts:
+    vehicles: int
+    updated: str
+    china_by_year: pd.DataFrame      # year, pct
+    china_brand: str
+    china_brand_cars: int
+    china_brand_since: int
+    top_color: str
+    top_color_pct: float
+    top_color_ev_pct: float
+    colors: pd.DataFrame             # color, pct (top 4)
+    rare_colors: pd.DataFrame        # color, n
+    mix: pd.DataFrame                # year, kind, n
+    power: pd.DataFrame              # brand, model, hp, n
+    top_models: pd.DataFrame         # brand, model, n
+    one_offs: pd.DataFrame           # brand, model
+    oldest_year: int
+    oldest_cars: int
+    co2_by_year: pd.DataFrame        # year, co2
+
+
+def load_facts(query, updated: str) -> Facts:
+    """Run the story's queries. `query` is the app's cached, guarded query function."""
+    v = "marts.vehicles"
+    latest = f"(SELECT max(production_year) FROM {v})"
+    china = query(f"""
+        SELECT production_year AS year, round(100 * avg((manufacturer_country = 'סין')::int), 1) AS pct
+        FROM {v} WHERE production_year BETWEEN 2015 AND {latest}
+        GROUP BY 1 ORDER BY 1""")
+    china_top = query(f"""
+        WITH top AS (
+            SELECT brand, count(*) AS n FROM {v}
+            WHERE production_year = {latest} AND manufacturer_country = 'סין'
+            GROUP BY 1 ORDER BY 2 DESC LIMIT 1)
+        SELECT brand, n, (SELECT min(production_year) FROM {v} x WHERE x.brand = top.brand) AS since
+        FROM top""").iloc[0]
+    color_top = query(f"""
+        WITH top AS (SELECT color FROM {v} GROUP BY 1 ORDER BY count(*) DESC LIMIT 1)
+        SELECT top.color,
+               round(100 * avg((x.color = top.color)::int), 1) AS pct,
+               round(100 * avg(CASE WHEN x.propulsion_technology = 'רכב חשמלי'
+                                    THEN (x.color = top.color)::int END), 1) AS ev_pct
+        FROM {v} x, top GROUP BY top.color""").iloc[0]
+    colors = query(f"""
+        SELECT color, round(100 * count(*) / sum(count(*)) OVER (), 1) AS pct
+        FROM {v} GROUP BY 1 ORDER BY count(*) DESC LIMIT 4""")
+    rare = query(f"""
+        SELECT color, count(*) AS n FROM {v}
+        WHERE color IS NOT NULL AND color <> 'אחר' GROUP BY 1 ORDER BY 2, 1 LIMIT 4""")
+    mix = query(f"""
+        SELECT production_year AS year, propulsion_technology AS kind, count(*) AS n FROM {v}
+        WHERE production_year IN ({MIX_BASE_YEAR}, {latest}) AND propulsion_technology IS NOT NULL
+        GROUP BY 1, 2""")
+    power = query(f"""
+        SELECT brand, mode(commercial_name) AS model, max(horsepower) AS hp,
+               mode(propulsion_technology) AS propulsion, count(*) AS n FROM {v}
+        WHERE horsepower = (SELECT max(horsepower) FROM {v})
+        GROUP BY brand ORDER BY n DESC""")
+    top_models = query(f"""
+        SELECT brand, commercial_name AS model, count(*) AS n FROM {v}
+        GROUP BY 1, 2 ORDER BY n DESC LIMIT 2""")
+    one_offs = query(f"""
+        SELECT brand, any_value(commercial_name) AS model FROM {v}
+        GROUP BY brand HAVING count(*) = 1 ORDER BY max(production_year) DESC, brand""")
+    oldest = query(f"""
+        SELECT production_year AS year, count(*) AS n FROM {v}
+        WHERE production_year = (SELECT min(production_year) FROM {v}) GROUP BY 1""").iloc[0]
+    # EVs have no CO2 figure, so this is the average of new cars that have an engine.
+    co2 = query(f"""
+        SELECT production_year AS year, round(avg(co2_wltp_g_km)) AS co2 FROM {v}
+        WHERE production_year >= 2019 AND co2_wltp_g_km IS NOT NULL
+        GROUP BY 1 HAVING count(*) > 1000 ORDER BY 1""")
+    total = int(query(f"SELECT count(*) AS n FROM {v}").iloc[0, 0])
+
+    return Facts(
+        vehicles=total, updated=updated,
+        china_by_year=china, china_brand=china_top.brand, china_brand_cars=int(china_top.n),
+        china_brand_since=int(china_top.since),
+        top_color=color_top.color, top_color_pct=float(color_top.pct), top_color_ev_pct=float(color_top.ev_pct),
+        colors=colors, rare_colors=rare, mix=mix, power=power, top_models=top_models, one_offs=one_offs,
+        oldest_year=int(oldest.year), oldest_cars=int(oldest.n), co2_by_year=co2,
+    )
+
+
+# --- HTML ----------------------------------------------------------------------------
+
+
+def _n(value: float) -> str:
+    return f"{int(round(value)):,}"
+
+
+def _count(value: float, decimals: int = 0, suffix: str = "") -> str:
+    """A number that counts up when it scrolls into view (static text without JS)."""
+    shown = f"{value:,.{decimals}f}{suffix}"
+    return (f'<span class="count" data-to="{value}" data-dec="{decimals}" data-suffix="{escape(suffix)}">'
+            f"{shown}</span>")
+
+
+def _hero(f: Facts) -> str:
+    return f"""
+<section class="hero">
+  <div class="hero-brand rv">{WORDMARK}</div>
+  <h1 class="hero-number rv">{_count(f.vehicles)}</h1>
+  <p class="hero-lead rv">רכבים על הכביש בישראל. כל אחד מהם רשום במאגר פתוח,
+  ויחד הם מספרים סיפור. גללו.</p>
+  <div class="eyebrow rv">מאגר הרכב של משרד התחבורה · מעודכן ל-{escape(f.updated)}</div>
+  <button class="jump rv" data-jump="ask">או שאלו שאלה משלכם</button>
+  <div class="cue" aria-hidden="true"><span></span></div>
+</section>"""
+
+
+def _china(f: Facts) -> str:
+    rows = f.china_by_year
+    first, last = rows.iloc[0], rows.iloc[-1]
+    peak = max(rows.pct.max(), 1)
+    bars = "".join(
+        f'<div class="col" data-year="{int(r.year)}" data-pct="{r.pct}">'
+        f'<div class="col-bar" style="--h:{r.pct / peak:.3f}"></div>'
+        f'<div class="col-year">{str(int(r.year))[2:]}\'</div></div>'
+        for r in rows.itertuples()
+    )
+    return f"""
+<section class="chapter scrolly" style="--steps:{len(rows)}">
+  <div class="sticky">
+    <div class="copy">
+      <div class="kicker">01 · מאיפה הם מגיעים</div>
+      <h2>הדרקון<br>נכנס לחניה.</h2>
+      <div class="ticker"><span class="t-pct">{first.pct}%</span>
+        <span class="t-label">מהרכבים משנת <span class="t-year">{int(first.year)}</span> יוצרו בסין</span></div>
+      <p>ב-{int(first.year)} זה היה {first.pct}%. ב-{int(last.year)} כבר {last.pct}%.
+      המותג הסיני הנפוץ של {int(last.year)} הוא <b>{escape(f.china_brand)}</b>, עם {_n(f.china_brand_cars)} רכבים,
+      והרכב הראשון שלו כאן הוא משנת {f.china_brand_since}.</p>
+    </div>
+    <div class="viz cols" role="img" aria-label="אחוז הרכבים מתוצרת סין לפי שנת ייצור">{bars}</div>
+  </div>
+</section>"""
+
+
+def _colors(f: Facts) -> str:
+    # 100 dots, one per percent: the top colours by share, the rest faint.
+    shares = [round(p) for p in f.colors.pct]
+    dots = []
+    for rank, share in enumerate(shares):
+        dots += [f'<i class="dot c{rank}"></i>'] * share
+    dots += ['<i class="dot rest"></i>'] * max(0, 100 - len(dots))
+    legend = "".join(
+        f'<li><i class="dot c{i}"></i>{escape(r.color)} <b>{r.pct}%</b></li>' for i, r in enumerate(f.colors.itertuples())
+    )
+    rare = " · ".join(f"{_n(r.n)} ב{escape(r.color)}" for r in f.rare_colors.itertuples())
+    return f"""
+<section class="chapter split">
+  <div class="copy">
+    <div class="kicker rv">02 · צבע</div>
+    <h2 class="rv">כמעט כל רכב שני<br>הוא {escape(f.top_color)}.</h2>
+    <p class="rv"><b>{f.top_color_pct}%</b> מהרכבים בישראל רשומים בצבע "{escape(f.top_color)}".
+    ברכבים חשמליים זה מגיע ל-{f.top_color_ev_pct}%.</p>
+    <ul class="legend rv">{legend}</ul>
+    <p class="aside rv">ובקצה השני של הפלטה: {rare}.</p>
+  </div>
+  <div class="viz dots rv" role="img" aria-label="מאה נקודות, כל אחת אחוז מהרכבים לפי צבע">{"".join(dots)}</div>
+</section>"""
+
+
+def _mix(f: Facts) -> str:
+    mix = f.mix
+    latest = int(mix.year.max())
+
+    def bar(year: int) -> tuple[str, dict]:
+        part = mix[mix.year == year].set_index("kind").n
+        total = part.sum()
+        shares = {kind: 100 * part.get(kind, 0) / total for kind, _ in PROPULSION}
+        segs = "".join(
+            f'<span class="seg s{i}" style="--w:{shares[kind]:.2f}%" title="{label} {shares[kind]:.0f}%"></span>'
+            for i, (kind, label) in enumerate(PROPULSION)
+        )
+        return f'<div class="stack-row"><div class="stack-year">{year}</div><div class="stack">{segs}</div></div>', shares
+
+    old_bar, _ = bar(MIX_BASE_YEAR)
+    new_bar, new = bar(latest)
+    legend = "".join(
+        f'<li><i class="sw s{i}"></i>{label} <b>{new[kind]:.0f}%</b></li>' for i, (kind, label) in enumerate(PROPULSION)
+    )
+    regular = new["הנעה רגילה"]
+    return f"""
+<section class="chapter band">
+  <div class="kicker rv">03 · מה מניע אותם</div>
+  <h2 class="rv">רק {regular:.0f}% מרכבי {latest}<br>נוסעים על מנוע רגיל בלבד.</h2>
+  <p class="rv">ב-{MIX_BASE_YEAR} כמעט כולם. היום רוב הרכבים החדשים היברידיים, פלאג-אין או חשמליים.</p>
+  <div class="viz stacks rv">{old_bar}{new_bar}</div>
+  <ul class="legend rv">{legend}</ul>
+</section>"""
+
+
+def _power(f: Facts) -> str:
+    top = f.power.iloc[0]
+    others = f.power.iloc[1:]
+    hp = int(top.hp)
+    car = f"{escape(top.brand)} {escape(top.model)}"
+    if top.propulsion == "רכב חשמלי":
+        headline = "הרכב החזק בכביש?<br>חשמלי."
+    elif top.brand != "פרארי":
+        headline = "הרכב החזק בכביש?<br>לא פרארי."
+    else:
+        headline = "הרכב החזק בכביש."
+    if top.n == 1:
+        who = f"רק רכב אחד במאגר מגיע לזה: <b>{car}</b>, עם {hp} כוחות סוס."
+    else:
+        who = f"<b>{_n(top.n)}</b> רכבי {car} רשומים עם {hp} כוחות סוס, ההספק הגבוה ביותר במאגר."
+    rivals = "".join(f"<li><b>{_n(r.n)}</b> {escape(r.brand)} {escape(r.model)}</li>" for r in others.itertuples())
+    rivals_html = f'<ul class="rivals rv"><li class="lead">באותו הספק בדיוק:</li>{rivals}</ul>' if rivals else ""
+    return f"""
+<section class="chapter center">
+  <div class="kicker rv">04 · כוח</div>
+  <h2 class="rv">{headline}</h2>
+  <div class="giant rv">{_count(hp)}<span class="unit">כ"ס</span></div>
+  <p class="rv">{who}</p>
+  {rivals_html}
+  <p class="aside rv">כמה רכבים רשומים עם 999 כ"ס, אבל זו התקרה של השדה במאגר ולא ההספק האמיתי, אז לא ספרנו אותם.</p>
+</section>"""
+
+
+def _race(f: Facts) -> str:
+    a, b = f.top_models.iloc[0], f.top_models.iloc[1]
+    gap = int(a.n - b.n)
+    rows = "".join(
+        f'<div class="race-row"><div class="race-name">{escape(r.brand)} {escape(r.model)}</div>'
+        f'<div class="race-track"><div class="race-bar" style="--w:{100 * r.n / a.n:.2f}%"></div></div>'
+        f'<div class="race-n">{_count(r.n)}</div></div>'
+        for r in (a, b)
+    )
+    return f"""
+<section class="chapter">
+  <div class="kicker rv">05 · פוטו פיניש</div>
+  <h2 class="rv">הדגם הנפוץ בישראל<br>מנצח ב-{_n(gap)} רכבים.</h2>
+  <p class="rv">מתוך {_n(f.vehicles)} רכבים, {escape(a.brand)} {escape(a.model)} ו{escape(b.brand)} {escape(b.model)}
+  כמעט צמודות.</p>
+  <div class="viz race rv">{rows}</div>
+</section>"""
+
+
+def _rarities(f: Facts) -> str:
+    tiles = [f'<div class="tile"><div class="tile-n">{_n(f.oldest_cars)}</div>'
+             f'<div class="tile-t">רכבים משנת {f.oldest_year}, השנה הוותיקה במאגר, עדיין רשומים</div></div>']
+    tiles += [f'<div class="tile"><div class="tile-n">1</div><div class="tile-t">{escape(r.brand)}'
+              f'<span>{escape(str(r.model))}</span></div></div>' for r in f.one_offs.itertuples()]
+    return f"""
+<section class="chapter">
+  <div class="kicker rv">06 · יחידים במינם</div>
+  <h2 class="rv">יש מותגים<br>עם רכב אחד בלבד.</h2>
+  <p class="rv">{len(f.one_offs)} מותגים רשומים במאגר עם רכב יחיד. גררו הצידה.</p>
+  <div class="tiles rv">{"".join(tiles)}</div>
+</section>"""
+
+
+def _co2(f: Facts) -> str:
+    rows = f.co2_by_year
+    first, last = rows.iloc[0], rows.iloc[-1]
+    drop = 100 * (first.co2 - last.co2) / first.co2
+    lo, hi = rows.co2.min() * 0.85, rows.co2.max() * 1.05
+    w, h = 600, 260
+    # RTL time axis: the first year on the right, the latest on the left.
+    pts = [(w - i * w / (len(rows) - 1), h - (r.co2 - lo) / (hi - lo) * h) for i, r in enumerate(rows.itertuples())]
+    path = "M" + " L".join(f"{x:.1f},{y:.1f}" for x, y in pts)
+    years = "".join(f'<text x="{x:.1f}" y="{h + 26}">{int(r.year)}</text>' for (x, _), r in zip(pts, rows.itertuples()))
+    ends = (f'<circle cx="{pts[0][0]:.1f}" cy="{pts[0][1]:.1f}" r="6"/>'
+            f'<circle class="end" cx="{pts[-1][0]:.1f}" cy="{pts[-1][1]:.1f}" r="7"/>'
+            f'<text class="val" x="{pts[0][0] - 12:.1f}" y="{pts[0][1] - 14:.1f}">{int(first.co2)}</text>'
+            f'<text class="val" x="{pts[-1][0] + 12:.1f}" y="{pts[-1][1] - 14:.1f}">{int(last.co2)}</text>')
+    # st.html strips inline <svg>, so the markup travels in a data attribute and
+    # story.js inserts it (see "Inline SVG" there).
+    svg = (f'<svg viewBox="-30 -40 {w + 60} {h + 80}"><path d="{path}" pathLength="1"/>'
+           f'{ends}<g class="years">{years}</g></svg>')
+    return f"""
+<section class="chapter split">
+  <div class="copy">
+    <div class="kicker rv">07 · אוויר</div>
+    <h2 class="rv">{drop:.0f}% פחות CO₂<br>בתוך {int(last.year - first.year)} שנים.</h2>
+    <p class="rv">רכב חדש עם מנוע פולט בממוצע {int(last.co2)} גרם CO₂ לק"מ, לעומת {int(first.co2)} ב-{int(first.year)}.
+    (רכבים חשמליים לא פולטים בכלל, ולכן לא נכללים בממוצע.)</p>
+  </div>
+  <div class="viz line rv" role="img" aria-label="פליטת CO2 ממוצעת לפי שנת ייצור"
+       data-svg="{escape(svg)}"></div>
+</section>"""
+
+
+def _outro(f: Facts) -> str:
+    return f"""
+<section class="outro" id="ask">
+  <div class="kicker rv">08 · עכשיו תורכם</div>
+  <h2 class="rv">יש לכם שאלה<br>שלא הופיעה כאן?</h2>
+  <p class="rv">כתבו אותה בעברית או באנגלית. נחפש את התשובה בכל {f.vehicles / 1e6:.1f} מיליון הרכבים.</p>
+</section>"""
+
+
+def render(f: Facts) -> str:
+    css = (STATIC / "story.css").read_text(encoding="utf-8")
+    js = (STATIC / "story.js").read_text(encoding="utf-8")
+    body = "".join([_hero(f), _china(f), _colors(f), _mix(f), _power(f), _race(f), _rarities(f), _co2(f), _outro(f)])
+    return f'<style>{css}</style><div class="story">{body}</div><script>{js}</script>'
