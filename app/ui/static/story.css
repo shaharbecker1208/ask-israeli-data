@@ -165,7 +165,7 @@
 .story .center { text-align: center; background: #fffdf5; }
 .story .center h2, .story .center p { text-align: center; margin-inline: auto; }
 .story .giant {
-  font-size: clamp(7rem, 26vw, 22rem); font-weight: 900; letter-spacing: -0.06em; line-height: 0.85;
+  white-space: nowrap; font-size: clamp(7rem, 26vw, 22rem); font-weight: 900; letter-spacing: -0.06em; line-height: 0.85;
   color: var(--teal); margin: 1rem 0 2rem;
 }
 .story .giant .unit { font-size: 0.16em; letter-spacing: 0; font-weight: 700; color: var(--deep-orange); margin-inline-start: 0.3em; }
@@ -189,6 +189,7 @@
   padding-inline: max(6vw, calc((100vw - 1120px) / 2)); scrollbar-width: none; cursor: grab;
 }
 .story .tiles::-webkit-scrollbar { display: none; }
+.story .tiles { position: relative; z-index: 3; }
 .story .tile {
   flex: 0 0 clamp(14rem, 24vw, 19rem); aspect-ratio: 4 / 5; scroll-snap-align: start; border-radius: 28px;
   background: #fffdf5; border: 1px solid rgba(6, 79, 110, 0.1); padding: 1.6rem;
@@ -232,10 +233,22 @@
 
 /* ---------- Small screens ---------- */
 @media (max-width: 820px) {
-  .story section { padding-top: 12vh; padding-bottom: 12vh; }
+  .story section { padding-top: 12vh; padding-bottom: 12vh; padding-inline: 28px; }
+  /* Pinned screens start below the floating top bar instead of under it. */
+  .story .scrolly .sticky { padding-top: 76px; padding-bottom: 16px; }
+  .story .scrolly .copy p { display: none; }
+  /* The trailhead sign becomes a few quiet chips, without dots that wrap to a new line. */
+  .story .trailhead { gap: 0.5rem; }
+  .story .trailhead li + li::before { content: none; }
+  .story .trailhead li { padding: 0.2rem 0.7rem; border: 1px solid rgba(6, 79, 110, 0.14); border-radius: 99px; font-size: 0.88rem; }
+  .story .trailhead li:first-child { border-color: transparent; padding-inline-start: 0; }
+  .story .tiles { margin-inline: -28px; padding-inline: 28px; }
+  .story .trail-hiker { transform-box: fill-box; }
+  .story .trail-hiker circle { r: 5; stroke-width: 2.5; }
+  .story .trail-hiker .halo { r: 10; }
   .story .scrolly .sticky, .story .split { grid-template-columns: 1fr; gap: 2.5rem; }
   .story .scrolly .sticky { align-content: center; }
-  .story .cols { height: 30vh; }
+  .story .cols { height: 38vh; }
   /* A pinned screen must fit one phone screen: smaller title, no side notes. */
   .story .scrolly h2 { font-size: clamp(2rem, 9vw, 3rem); margin-bottom: 1rem; }
   .story .scrolly .aside { display: none; }

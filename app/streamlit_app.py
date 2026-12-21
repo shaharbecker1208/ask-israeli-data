@@ -70,6 +70,11 @@ with st.container(key="topnav", horizontal=True, vertical_alignment="center"):
     page = st.segmented_control("ניווט", pages.PAGES, default=pages.PAGES[0], key="nav",
                                 label_visibility="collapsed") or pages.PAGES[0]
 
+# Open each page at its top (Streamlit would keep the previous page's scroll position).
+if st.session_state.get("_shown_page", page) != page:
+    pages.scroll_to(None)
+st.session_state._shown_page = page
+
 if page == pages.PAGES[0]:
     pages.story_page(query, updated_he, db.DEMO_DATA_TAG)
 elif page == pages.ASK_PAGE:

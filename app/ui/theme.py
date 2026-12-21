@@ -103,6 +103,12 @@ button[data-variant="pills"] p, [data-testid="stExpander"] summary p {{
 }}
 .st-key-nav button[aria-checked="true"] p, .st-key-table_choice button[aria-checked="true"] p {{ font-weight: 700; }}
 
+/* The scroll helper (pages.scroll_to) is a script with nothing to show. */
+/* Zero height rather than display: none, which keeps Streamlit from running the script. */
+[data-testid="stLayoutWrapper"]:has(> .st-key-scroll_js), .st-key-scroll_js {{
+  height: 0 !important; min-height: 0 !important; overflow: hidden; margin: 0 !important; padding: 0 !important;
+}}
+
 /* ---------- Page titles (Ask, developers) ---------- */
 .page-title {{
   font-size: clamp(2.4rem, 5vw, 4rem); font-weight: 900; letter-spacing: -0.04em; line-height: 1.05;
@@ -192,9 +198,20 @@ button[data-variant="pills"]:hover, button[data-variant="pills"][aria-checked="t
 .footer-meta {{ color: var(--text-2); font-size: 0.8rem; }}
 .footer-meta a {{ color: var(--teal); font-weight: 600; text-decoration: none; }}
 
+/* ---------- Phones: most visitors arrive here (from LinkedIn), so keep it calm ---------- */
 @media (max-width: 640px) {{
-  .wordmark {{ font-size: 1.1rem; }}
-  .st-key-nav button {{ padding: 0.3rem 0.7rem !important; }}
+  /* One slim bar: the logo and the navigation. The full name opens the story below it. */
+  .st-key-topnav {{ flex-wrap: nowrap !important; padding: 0.35rem 0.4rem 0.35rem 0.5rem; border-radius: 18px; }}
+  .brand .wordmark {{ display: none; }}
+  .brand-mark {{ width: 32px; height: 32px; }}
+  .st-key-nav button {{ padding: 0.3rem 0.85rem !important; }}
+  .page-title {{ margin-top: 2rem; }}
+  .page-lead {{ font-size: 1.05rem; margin-bottom: 1.4rem; }}
+  /* The chart's hover toolbar has no hover on a phone and sat on top of the title. */
+  [data-testid="stElementToolbar"] {{ display: none !important; }}
+  .answer-title {{ margin-bottom: 1.4rem; }}
+  /* Three suggestions are enough on a small screen. */
+  [class*="_suggestion"] button[data-variant="pills"]:nth-of-type(n+4) {{ display: none; }}
 }}
 </style>
 """

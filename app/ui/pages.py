@@ -1,5 +1,6 @@
 """The app's pages: the story (home), Ask, and a low-key page for developers."""
 
+import json
 import time
 from html import escape
 
@@ -75,6 +76,29 @@ def csv_bytes(df: pd.DataFrame) -> bytes:
     return safe.to_csv(index=False).encode("utf-8-sig")
 
 
+def scroll_to(selector: str | None) -> None:
+    """Scroll the page to the first element matching `selector`, or to the top.
+
+    Streamlit keeps the scroll position across reruns, so a new page would open
+    halfway down, and on a phone a new answer would sit below the fold.
+    """
+    st.session_state._scrolls = st.session_state.get("_scrolls", 0) + 1  # new text, so it runs again
+    js = f"""
+    (function go(tries) {{
+      const main = document.querySelector('[data-testid="stMain"]');
+      const sel = {json.dumps(selector)};
+      const el = sel ? document.querySelector(sel) : null;
+      if (!main || (sel && !el)) {{ if (tries > 0) setTimeout(() => go(tries - 1), 100); return; }}
+      if (!el) {{ main.scrollTo({{ top: 0 }}); return; }}
+      // Wait a moment for the chart to take its height, so the answer lands at the top.
+      setTimeout(() => main.scrollTo({{
+        top: el.getBoundingClientRect().top + main.scrollTop - 80, behavior: "smooth" }}), 350);
+    }})(30); // {st.session_state._scrolls}
+    """
+    with st.container(key="scroll_js"):
+        st.html(f"<script>{js}</script>", unsafe_allow_javascript=True)
+
+
 def page_header(title: str, lead: str) -> None:
     html(f'<div class="page-title">{escape(title)}</div><div class="page-lead">{escape(lead)}</div>')
 
@@ -105,7 +129,7 @@ def question_box(key: str) -> None:
     with st.form(f"form_{key}", border=False):
         field, button = st.columns([6, 1], vertical_alignment="bottom")
         field.text_input("שאלה", key=key, label_visibility="collapsed", max_chars=MAX_QUESTION_CHARS,
-                         placeholder="למשל: כמה טויוטות משנת 2020 יש על הכביש?")
+                         placeholder="למשל: כמה טסלות יש על הכביש?")
         button.form_submit_button("שאלו", type="primary", width="stretch", on_click=_on_submit, args=(key,))
     st.pills("הצעות", SUGGESTIONS, key=f"{key}_suggestion", on_change=_on_suggestion,
              args=(f"{key}_suggestion",), label_visibility="collapsed")
@@ -172,11 +196,12 @@ def render_answer(answer: Answer) -> None:
             html(f'<div class="meta">{answer.seconds:.1f} שניות · {len(answer.result):,} שורות · '
                  f'{escape(answer.model)}{fixed}</div>')
 
-        tools = st.columns([1, 1, 4])
+        # A horizontal container, so the two buttons stay side by side on a phone too.
+        tools = st.container(horizontal=True)
         if choose_visual(answer.result).kind != "table" and answer.result.shape != (1, 1):
-            with tools[0].popover("טבלה"):
+            with tools.popover("טבלה"):
                 show_table(answer.result)
-        tools[1].download_button(
+        tools.download_button(
             "CSV", csv_bytes(answer.result),
             file_name="answer.csv", mime="text/csv", key=f"dl-{id(answer)}",
         )
@@ -202,6 +227,7 @@ def ask_page(con: duckdb.DuckDBPyConnection, schema: str) -> None:
             st.session_state.questions_asked = used + 1
             with st.spinner("מחפשים את התשובה בין מיליוני רכבים..."):
                 history.insert(0, _run_question(pending, con, schema))
+            scroll_to('[class*="st-key-answer_"]')
 
     if not history:
         return
