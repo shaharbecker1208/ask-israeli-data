@@ -27,28 +27,34 @@ st.set_page_config(page_title="שביל רכבי ישראל", page_icon=str(them
 theme.apply()
 
 
-@st.cache_resource(show_spinner=False)
-def get_connection() -> duckdb.DuckDBPyConnection:
+# The caches are keyed by the pinned data release, so pushing a new DEMO_DATA_TAG
+# loads the new data even though Streamlit Cloud keeps the server process running.
+@st.cache_resource(show_spinner=False, max_entries=1)
+def get_connection(data_tag: str) -> duckdb.DuckDBPyConnection:
     # Locally the warehouse comes from the ingest + dbt. On the hosted demo it is
-    # downloaded from the pinned data release (once per server process; cached).
+    # downloaded from the pinned data release (once per release; cached).
     with st.spinner("טוען את הנתונים. בהפעלה ראשונה זה מוריד כ-100MB ולוקח עד דקה..."):
         path = db.resolve_warehouse()
     return db.connect(path)
 
 
-@st.cache_resource(show_spinner=False)
-def get_schema() -> str:
-    return build_schema_context(get_connection())
+@st.cache_resource(show_spinner=False, max_entries=1)
+def get_schema(data_tag: str) -> str:
+    return build_schema_context(get_connection(data_tag))
 
 
 @st.cache_data(show_spinner=False)
+def _cached_query(sql: str, max_rows: int, data_tag: str) -> pd.DataFrame:
+    return db.run_query(get_connection(data_tag), sql, max_rows)[1]
+
+
 def query(sql: str, max_rows: int = DEFAULT_MAX_ROWS) -> pd.DataFrame:
     """Run app-defined SQL (still guarded) and cache the result."""
-    return db.run_query(get_connection(), sql, max_rows)[1]
+    return _cached_query(sql, max_rows, db.DEMO_DATA_TAG)
 
 
 try:
-    con = get_connection()
+    con = get_connection(db.DEMO_DATA_TAG)
     updated_raw = query("SELECT max(source_modified_at) AS updated FROM raw._ingest_log").iloc[0, 0]
 except (OSError, duckdb.Error) as exc:  # OSError covers a failed download
     st.error(f"לא ניתן לטעון את הנתונים: {exc}")
@@ -65,9 +71,9 @@ with st.container(key="topnav", horizontal=True, vertical_alignment="center"):
                                 label_visibility="collapsed") or pages.PAGES[0]
 
 if page == pages.PAGES[0]:
-    pages.story_page(query, updated_he)
+    pages.story_page(query, updated_he, db.DEMO_DATA_TAG)
 elif page == pages.ASK_PAGE:
-    pages.ask_page(con, get_schema())
+    pages.ask_page(con, get_schema(db.DEMO_DATA_TAG))
 else:
     pages.dev_page(con, query)
 
