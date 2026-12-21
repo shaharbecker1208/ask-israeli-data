@@ -141,14 +141,10 @@ Stop the app before re-running the ingest or dbt: DuckDB allows one writing proc
 
 ## How changes land
 
-`main` is production: Streamlit Cloud deploys it, and GitHub protects it, so nothing reaches it
-without a pull request.
-
-1. Branch from `main` with a name that says what it is: `feat/…`, `fix/…`, `data/…`, `ci/…`,
-   `docs/…`.
-2. Open a pull request. CI (`.github/workflows/ci.yml`) runs the linter (ruff), the unit tests
-   (SQL guard, database sandbox, chart logic) and compiles every dbt model and test.
-3. Merge when the checks are green; the hosted app redeploys from `main`.
+`main` is production: Streamlit Cloud deploys every push to it. CI
+(`.github/workflows/ci.yml`) runs on every push and pull request: the linter (ruff), the unit
+tests (SQL guard, database sandbox, chart logic) and a compile of every dbt model and test.
+Run `ruff check .` and `pytest` locally before pushing.
 
 ## Hosted demo
 
