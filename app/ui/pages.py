@@ -8,7 +8,7 @@ import duckdb
 import pandas as pd
 import streamlit as st
 
-from app import db
+from app import db, sql_guard
 from app.agent import Answer, ask
 from app.config import MAX_QUESTION_CHARS, MAX_QUESTIONS_PER_10_MIN, MAX_QUESTIONS_PER_SESSION
 from app.llm import ProviderBusyError, get_llm
@@ -21,13 +21,20 @@ from app.ui.charts import bar_chart, choose_visual, format_number, line_chart, r
 PAGES = ["הסיפור", "שאלו", "למפתחים"]
 ASK_PAGE = PAGES[1]
 
-SUGGESTIONS = [
-    "כמה רכבים חשמליים יש על הכביש?",
-    "10 המותגים הנפוצים ביותר",
-    "רכבים חשמליים לפי שנת ייצור",
-    "איזה מותג מוביל ברכבים היברידיים?",
-    "Which Tesla model is most common?",
-]
+# Shown on the Ask page before the first question: a real answer, computed from the data
+# with this fixed SQL (no LLM call), so visitors see what an answer looks like.
+EXAMPLE = {
+    "question": "אילו מותגים מובילים ברכבים חשמליים?",
+    "title": "המותגים המובילים ברכבים חשמליים",
+    "explanation": "ספירת הרכבים החשמליים הרשומים, לפי מותג.",
+    "sql": """
+SELECT brand AS "מותג", count(*) AS "רכבים חשמליים"
+FROM marts.vehicles
+WHERE propulsion_technology = 'רכב חשמלי'
+GROUP BY 1
+ORDER BY 2 DESC
+LIMIT 8""",
+}
 
 SQL_EXAMPLES = {
     "10 המותגים הנפוצים": """
@@ -118,21 +125,14 @@ def _on_submit(key: str) -> None:
     _go_ask(st.session_state.get(key))
 
 
-def _on_suggestion(key: str) -> None:
-    _go_ask(st.session_state.get(key))
-    st.session_state[key] = None  # let the same suggestion be picked again later
-
-
 def question_box(key: str) -> None:
-    """The question field with its button and suggestions. Both submit via callbacks,
-    because changing the page (session_state.nav) is only allowed there."""
+    """The question field and its button. It submits via a callback, because changing
+    the page (session_state.nav) is only allowed there."""
     with st.form(f"form_{key}", border=False):
         field, button = st.columns([6, 1], vertical_alignment="bottom")
         field.text_input("שאלה", key=key, label_visibility="collapsed", max_chars=MAX_QUESTION_CHARS,
                          placeholder="למשל: כמה טסלות יש על הכביש?")
         button.form_submit_button("שאלו", type="primary", width="stretch", on_click=_on_submit, args=(key,))
-    st.pills("הצעות", SUGGESTIONS, key=f"{key}_suggestion", on_change=_on_suggestion,
-             args=(f"{key}_suggestion",), label_visibility="collapsed")
 
 
 def _run_question(question: str, con: duckdb.DuckDBPyConnection, schema: str) -> Answer:
@@ -165,13 +165,15 @@ def _render_visual(answer: Answer) -> None:
         show_table(df, height=min(420, 38 + 35 * len(df)))
 
 
-def render_answer(answer: Answer) -> None:
+def render_answer(answer: Answer, tag: str = "") -> None:
     with st.container(key=f"answer_{id(answer)}"):
         title = answer.title or answer.question
         # Show the question above the title only when the title rephrases it.
         rephrased = title.strip() != answer.question.strip()
         question_line = f'<div class="answer-q">{escape(answer.question)}</div>' if rephrased else ""
-        html(f'<div class="answer-head">{question_line}<div class="answer-title">{escape(title)}</div></div>')
+        tag_html = f'<div class="example-tag">{escape(tag)}</div>' if tag else ""
+        html(f'<div class="answer-head">{tag_html}{question_line}'
+             f'<div class="answer-title">{escape(title)}</div></div>')
         if not answer.ok:
             html(f'<div class="notice">{escape(answer.error or "לא התקבלה תשובה.")}</div>')
             if answer.attempts:
@@ -189,11 +191,12 @@ def render_answer(answer: Answer) -> None:
             if answer.explanation:
                 html(f'<div class="explain">{escape(answer.explanation)}</div>')
         with side:
-            retries = len(answer.attempts) - 1
+            retries = max(len(answer.attempts) - 1, 0)  # the example answer has no attempts
             fixed = f" · תוקן אוטומטית אחרי {retries} שגיאות" if retries else ""
             html('<div class="sql-label">איך חישבנו את זה</div>')
             st.code(answer.sql, language="sql", wrap_lines=True)
-            html(f'<div class="meta">{answer.seconds:.1f} שניות · {len(answer.result):,} שורות · '
+            timing = f"{answer.seconds:.1f} שניות · " if answer.seconds else ""  # the example has none
+            html(f'<div class="meta">{timing}{len(answer.result):,} שורות · '
                  f'{escape(answer.model)}{fixed}</div>')
 
         # A horizontal container, so the two buttons stay side by side on a phone too.
@@ -207,7 +210,7 @@ def render_answer(answer: Answer) -> None:
         )
 
 
-def ask_page(con: duckdb.DuckDBPyConnection, schema: str) -> None:
+def ask_page(con: duckdb.DuckDBPyConnection, schema: str, query) -> None:
     history: list[Answer] = st.session_state.setdefault("history", [])
     page_header("שאלו את הנתונים", "בעברית או באנגלית. התשובה מגיעה עם הגרף והשאילתה שמאחוריה.")
 
@@ -230,6 +233,11 @@ def ask_page(con: duckdb.DuckDBPyConnection, schema: str) -> None:
             scroll_to('[class*="st-key-answer_"]')
 
     if not history:
+        example = Answer(EXAMPLE["question"], sql=None, title=EXAMPLE["title"],
+                         explanation=EXAMPLE["explanation"], model="תשובה לדוגמה")
+        example.result = query(EXAMPLE["sql"])
+        example.sql = sql_guard.guard(EXAMPLE["sql"])  # the SQL as it runs, LIMIT included
+        render_answer(example, tag="לדוגמה")
         return
     render_answer(history[0])
     if len(history) > 1:

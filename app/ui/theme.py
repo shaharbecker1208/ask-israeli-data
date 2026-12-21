@@ -83,6 +83,8 @@ button[data-variant="pills"] p, [data-testid="stExpander"] summary p {{
   -webkit-backdrop-filter: saturate(180%) blur(20px); border: 1px solid var(--hairline);
 }}
 .st-key-topnav > div {{ width: auto !important; flex: 0 0 auto; }}
+/* Streamlit gives text blocks a -1rem bottom margin; in the bar it pushed the logo out of line. */
+.st-key-topnav [data-testid="stMarkdownContainer"] {{ margin-bottom: 0 !important; }}
 .brand {{ display: flex; align-items: center; gap: 0.6rem; color: var(--teal); white-space: nowrap; }}
 .brand-mark {{ width: 34px; height: 34px; display: block; }}
 .wordmark {{ font-size: 1.3rem; font-weight: 800; letter-spacing: -0.02em; color: var(--teal); }}
@@ -149,6 +151,10 @@ button[data-variant="pills"]:hover, button[data-variant="pills"][aria-checked="t
 
 /* ---------- Answers ---------- */
 [class*="st-key-answer_"] {{ margin-top: 2.4rem; padding-top: 2rem; border-top: 1px solid var(--hairline); }}
+.example-tag {{
+  display: inline-block; margin-bottom: 0.7rem; font-size: 0.78rem; font-weight: 700; letter-spacing: 0.04em;
+  color: var(--text-2); border: 1px solid var(--hairline); border-radius: 99px; padding: 0.15rem 0.7rem;
+}}
 .answer-q {{ font-size: 1rem; color: var(--text-2); margin-bottom: 0.2rem; }}
 .answer-title {{
   font-size: clamp(1.6rem, 3vw, 2.3rem); font-weight: 800; letter-spacing: -0.03em;
@@ -210,8 +216,6 @@ button[data-variant="pills"]:hover, button[data-variant="pills"][aria-checked="t
   /* The chart's hover toolbar has no hover on a phone and sat on top of the title. */
   [data-testid="stElementToolbar"] {{ display: none !important; }}
   .answer-title {{ margin-bottom: 1.4rem; }}
-  /* Three suggestions are enough on a small screen. */
-  [class*="_suggestion"] button[data-variant="pills"]:nth-of-type(n+4) {{ display: none; }}
 }}
 </style>
 """

@@ -78,7 +78,7 @@ st.session_state._shown_page = page
 if page == pages.PAGES[0]:
     pages.story_page(query, updated_he, db.DEMO_DATA_TAG)
 elif page == pages.ASK_PAGE:
-    pages.ask_page(con, get_schema(db.DEMO_DATA_TAG))
+    pages.ask_page(con, get_schema(db.DEMO_DATA_TAG), query)
 else:
     pages.dev_page(con, query)
 

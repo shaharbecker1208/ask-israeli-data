@@ -118,28 +118,20 @@ def _n(value: float) -> str:
     return f"{int(round(value)):,}"
 
 
-def _count(value: float, decimals: int = 0, suffix: str = "") -> str:
-    """A number that counts up when it scrolls into view (static text without JS)."""
-    shown = f"{value:,.{decimals}f}{suffix}"
-    return (f'<span class="count" data-to="{value}" data-dec="{decimals}" data-suffix="{escape(suffix)}">'
-            f"{shown}</span>")
-
-
 def _hero(f: Facts) -> str:
     return f"""
 <section class="hero">
   <div class="hero-brand rv"><span class="wordmark">שביל <span class="wm-caret" aria-hidden="true"></span><span
     class="wm-insert"><span class="wm-small">רכבי</span></span>ישראל</span></div>
-  <h1 class="hero-number rv">{_count(f.vehicles)}</h1>
+  <h1 class="hero-number rv">{_n(f.vehicles)}</h1>
   <p class="hero-lead rv">רכבים על הכביש בישראל. כל אחד מהם רשום במאגר פתוח,
-  ויחד הם מספרים סיפור. יוצאים לדרך: גללו למטה.</p>
+  ויחד הם מספרים סיפור.</p>
   <ul class="trailhead rv">
     <li><span class="blaze" aria-hidden="true"></span>מסלול מסומן</li>
     <li>רמת קושי: קלה</li>
     <li>נתונים מעודכנים ל-{escape(f.updated)}</li>
   </ul>
-  <button class="jump rv" data-jump="ask">קיצור דרך: שאלו שאלה משלכם</button>
-  <div class="cue" aria-hidden="true"><span></span></div>
+  <button class="jump rv" data-jump="ask">שאלו שאלה משלכם</button>
 </section>"""
 
 
@@ -181,7 +173,6 @@ def _china(f: Facts) -> str:
 <section class="chapter scrolly" data-kind="cols" style="--steps:{len(used)}; --step-h:38vh">
   <div class="sticky">
     <div class="copy">
-      <div class="kicker">מאיפה הם מגיעים</div>
       <h2>הדרקון<br>נכנס לחניה.</h2>
       <div class="t-phase"><span class="t-name"></span></div>
       <div class="ticker"><span class="t-pct">{first_step.pct.iloc[-1]}%</span>
@@ -215,7 +206,6 @@ def _colors(f: Facts) -> str:
 <section class="chapter scrolly sc-colors" data-kind="colors" style="--steps:{len(f.colors)}">
   <div class="sticky">
     <div class="copy">
-      <div class="kicker">צבע</div>
       <h2>כמעט כל רכב שני<br>הוא {escape(f.top_color)}.</h2>
       <div class="ticker"><span class="t-pct">{first.pct}%</span>
         <span class="t-label">מהרכבים בצבע <span class="t-name">{escape(first.color)}</span></span></div>
@@ -256,7 +246,6 @@ def _mix(f: Facts) -> str:
 <section class="chapter scrolly band" data-kind="cols" style="--steps:{len(years)}; --step-h:13vh">
   <div class="sticky">
     <div class="copy">
-      <div class="kicker">מה מניע אותם</div>
       <h2>רק {regular:.0f}% מרכבי {latest}<br>נוסעים על מנוע רגיל.</h2>
       <div class="ticker"><span class="t-pct">{first:.0f}%</span>
         <span class="t-label">מרכבי <span class="t-year">{years[0]}</span> עם מנוע רגיל בלבד</span></div>
@@ -286,9 +275,8 @@ def _power(f: Facts) -> str:
     rivals_html = f'<ul class="rivals rv"><li class="lead">באותו הספק בדיוק:</li>{rivals}</ul>' if rivals else ""
     return f"""
 <section class="chapter center">
-  <div class="kicker rv">כוח</div>
   <h2 class="rv">{headline}</h2>
-  <div class="giant rv">{_count(hp)}<span class="unit">כ"ס</span></div>
+  <div class="giant rv">{_n(hp)}<span class="unit">כ"ס</span></div>
   <p class="rv">{who}</p>
   {rivals_html}
   <p class="aside rv">כמה רכבים רשומים עם 999 כ"ס, אבל זו התקרה של השדה במאגר ולא ההספק האמיתי, אז לא ספרנו אותם.</p>
@@ -301,12 +289,11 @@ def _race(f: Facts) -> str:
     rows = "".join(
         f'<div class="race-row"><div class="race-name">{escape(r.brand)} {escape(r.model)}</div>'
         f'<div class="race-track"><div class="race-bar" style="--w:{100 * r.n / a.n:.2f}%"></div></div>'
-        f'<div class="race-n">{_count(r.n)}</div></div>'
+        f'<div class="race-n">{_n(r.n)}</div></div>'
         for r in (a, b)
     )
     return f"""
 <section class="chapter">
-  <div class="kicker rv">פוטו פיניש</div>
   <h2 class="rv">הדגם הנפוץ בישראל<br>מנצח ב-{_n(gap)} רכבים.</h2>
   <p class="rv">מתוך {_n(f.vehicles)} רכבים, {escape(a.brand)} {escape(a.model)} ו{escape(b.brand)} {escape(b.model)}
   כמעט צמודות.</p>
@@ -321,9 +308,8 @@ def _rarities(f: Facts) -> str:
               f'<span>{escape(str(r.model))}</span></div></div>' for r in f.one_offs.itertuples()]
     return f"""
 <section class="chapter">
-  <div class="kicker rv">יחידים במינם</div>
   <h2 class="rv">יש מותגים<br>עם רכב אחד בלבד.</h2>
-  <p class="rv">{len(f.one_offs)} מותגים רשומים במאגר עם רכב יחיד. גררו הצידה.</p>
+  <p class="rv">{len(f.one_offs)} מותגים רשומים במאגר עם רכב יחיד.</p>
   <div class="tiles rv">{"".join(tiles)}</div>
 </section>"""
 
@@ -340,20 +326,25 @@ def _co2(f: Facts) -> str:
     # How far along the line each point sits (0..1), so a scroll step can draw up to it.
     seg = [0.0] + [math.dist(a, b) for a, b in zip(pts, pts[1:], strict=False)]
     cum = [sum(seg[: i + 1]) for i in range(len(seg))]
-    years = "".join(f'<text x="{x:.1f}" y="{h + 26}">{int(r.year)}</text>'
-                    for (x, _), r in zip(pts, rows.itertuples(), strict=True))
-    dots = "".join(f'<circle class="pt" cx="{x:.1f}" cy="{y:.1f}" r="7"/>' for x, y in pts)
+    dots = "".join(f'<circle class="pt" data-i="{i}" cx="{x:.1f}" cy="{y:.1f}" r="7"/>' for i, (x, y) in enumerate(pts))
+    # Labels only at the ends: the start is there from the first step, the end appears with it.
+    ends = [(0, first, pts[0], "start"), (len(pts) - 1, last, pts[-1], "end")]
+    labels = "".join(
+        f'<text class="lab {side}" data-i="{i}" x="{x:.1f}" y="{y - 24:.1f}">'
+        f'<tspan class="lab-v" x="{x:.1f}">{int(r.co2)}</tspan>'
+        f'<tspan class="lab-y" x="{x:.1f}" dy="-2.1em">{int(r.year)}</tspan></text>'
+        for i, r, (x, y), side in ends
+    )
     steps = "".join(f'<li data-step data-year="{int(r.year)}" data-val="{int(r.co2)}" data-f="{c / cum[-1]:.4f}"></li>'
                     for r, c in zip(rows.itertuples(), cum, strict=True))
     # st.html strips inline <svg>, so the markup travels in a data attribute and
     # story.js inserts it (see "Inline SVG" there).
     svg = (f'<svg viewBox="-30 -40 {w + 60} {h + 80}"><path d="{path}" pathLength="1"/>'
-           f'{dots}<g class="years">{years}</g></svg>')
+           f'{dots}{labels}</svg>')
     return f"""
 <section class="chapter scrolly sc-line" data-kind="line" style="--steps:{len(rows)}">
   <div class="sticky">
     <div class="copy">
-      <div class="kicker">אוויר</div>
       <h2>{drop:.0f}% פחות CO₂<br>בתוך {int(last.year - first.year)} שנים.</h2>
       <div class="ticker"><span class="t-pct">{int(first.co2)}</span>
         <span class="t-label">גרם CO₂ לק"מ, בממוצע לרכב חדש משנת
@@ -370,7 +361,6 @@ def _co2(f: Facts) -> str:
 def _outro(f: Facts) -> str:
     return f"""
 <section class="outro" id="ask">
-  <div class="kicker rv">סוף המסלול</div>
   <h2 class="rv">יש לכם שאלה<br>שלא הופיעה כאן?</h2>
   <p class="rv">כתבו אותה בעברית או באנגלית. נחפש את התשובה בכל {f.vehicles / 1e6:.1f} מיליון הרכבים.</p>
 </section>"""

@@ -13,32 +13,18 @@
 .story h1, .story h2, .story p { margin: 0; text-align: right; }
 .story section { padding: 18vh max(6vw, calc((100vw - 1120px) / 2)); position: relative; }
 
-.story .kicker {
-  display: flex; align-items: center; gap: 0.6rem;
-  font-size: 0.95rem; font-weight: 700; color: var(--deep-orange); letter-spacing: 0.02em; margin-bottom: 1.2rem;
-}
-/* A trail blaze: the Israel National Trail's orange, blue and white stripes, painted on a stone. */
-.story .kicker::before, .story .blaze {
-  content: ""; display: inline-block; flex: 0 0 auto; width: 20px; height: 15px; border-radius: 3px;
+/* A trail blaze: the Israel National Trail's orange, blue and white stripes. */
+.story .blaze {
+  display: inline-block; flex: 0 0 auto; width: 20px; height: 14px; border-radius: 3px;
   background: linear-gradient(90deg, var(--orange) 0 33.3%, var(--teal) 33.3% 66.6%, #fff 66.6%);
-  box-shadow: 0 0 0 1px rgba(6, 79, 110, 0.18); transform: rotate(-4deg);
+  box-shadow: 0 0 0 1px rgba(6, 79, 110, 0.18);
 }
-.story .band .kicker::before { box-shadow: 0 0 0 1px rgba(245, 236, 194, 0.5); }
-.story .center .kicker { justify-content: center; }
 .story h2 {
   font-size: clamp(2.4rem, 6vw, 5.2rem); font-weight: 800; letter-spacing: -0.035em; line-height: 1.02;
   margin-bottom: 1.6rem;
 }
 .story p { font-size: clamp(1.1rem, 1.6vw, 1.35rem); line-height: 1.6; color: var(--ink-2); max-width: 36rem; }
 .story p b { color: var(--teal); font-weight: 700; }
-
-/* ---------- Reveal on scroll ---------- */
-.story .rv { opacity: 0; transform: translateY(28px); transition: opacity 0.9s cubic-bezier(.2,.7,.2,1), transform 0.9s cubic-bezier(.2,.7,.2,1); }
-.story .rv.in { opacity: 1; transform: none; }
-.story .rv:nth-child(2) { transition-delay: 0.08s; }
-.story .rv:nth-child(3) { transition-delay: 0.16s; }
-.story .rv:nth-child(4) { transition-delay: 0.24s; }
-.story .rv:nth-child(5) { transition-delay: 0.32s; }
 
 /* ---------- Hero ---------- */
 .story .hero {
@@ -98,15 +84,6 @@
 }
 .story .jump::before { content: "←"; display: inline-block; margin-inline-end: 0.45em; transition: transform 0.2s; }
 .story .jump:hover::before { transform: translateX(-4px); }
-.story .cue { position: absolute; bottom: 4vh; inset-inline: 0; display: flex; justify-content: center; }
-.story .cue span {
-  width: 26px; height: 42px; border: 2px solid var(--ink-2); border-radius: 99px; position: relative; opacity: 0.6;
-}
-.story .cue span::after {
-  content: ""; position: absolute; top: 8px; left: 50%; width: 4px; height: 8px; margin-left: -2px;
-  background: var(--teal); border-radius: 4px; animation: cue 1.8s infinite;
-}
-@keyframes cue { 0% { opacity: 0; transform: translateY(0); } 30% { opacity: 1; } 100% { opacity: 0; transform: translateY(14px); } }
 
 /* ---------- Scrollytelling (China): a tall section with a pinned screen ---------- */
 /* --step-h: how far one scroll step goes; a section sets it to suit its number of steps. */
@@ -176,7 +153,6 @@
 .story .band { background: var(--teal); color: var(--cream); }
 .story .band h2 { color: #fffdf5; }
 .story .band p, .story .band .legend li { color: rgba(245, 236, 194, 0.82); }
-.story .band .kicker { color: var(--orange); }
 .story .band .legend b { color: #fffdf5; }
 .story .band .ticker .t-pct, .story .band .t-year { color: #fffdf5; }
 .story .band .t-label { color: rgba(245, 236, 194, 0.82); }
@@ -242,8 +218,14 @@
   transition: opacity 0.3s, fill 0.3s, transform 0.3s; }
 .story .line circle.on { opacity: 1; transform: scale(0.75); }
 .story .line circle.now { fill: var(--orange); transform: scale(1.15); }
-.story .line text { font: 500 15px Heebo, sans-serif; fill: #064f6ec7; text-anchor: middle; }
-.story .line text.val { font-size: 26px; font-weight: 800; fill: var(--teal); }
+/* Only the two ends are labelled: the year small, the value big. */
+.story .line .lab { font-family: Heebo, sans-serif; text-anchor: middle; opacity: 0; transition: opacity 0.4s; }
+.story .line .lab.on { opacity: 1; }
+.story .line .lab-v { font-size: 46px; font-weight: 800; fill: var(--teal); }
+.story .line .lab-y { font-size: 22px; font-weight: 500; fill: #064f6ec7; }
+/* Each end label grows inward, so neither is cut off at the chart's edge. */
+.story .line .lab.start { text-anchor: end; }
+.story .line .lab.end { text-anchor: start; }
 
 /* ---------- Outro: leads into the real question box (a Streamlit form below) ---------- */
 .story .outro { padding-bottom: 4vh; }
@@ -281,13 +263,13 @@
   .story .scrolly .aside { display: none; }
   .story .scrolly .t-pct { font-size: 3rem; }
   .story .sc-colors .dots { max-width: 15rem; }
+  .story .sc-line .line { padding-inline: 18px; }  /* keep the end labels clear of the trail */
   .story .race-row { grid-template-columns: 1fr 5.5rem; }
   .story .race-track { grid-column: 1 / -1; grid-row: 2; }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .story .rv, .story .dot, .story .col-stack, .story .race-bar, .story .line path, .story .line circle, .story .col-bar { transition: none !important; }
-  .story .cue span::after { animation: none; }
+  .story .dot, .story .col-stack, .story .race-bar, .story .line path, .story .line circle, .story .col-bar { transition: none !important; }
   .story .wm-insert, .story .wm-insert .wm-small { transition: none !important; }
   .story .wm-caret::after { animation: none !important; }
 }

@@ -16,32 +16,14 @@
     return window;
   })();
 
-  // ---- Count-ups ----
-  const fmt = (v, dec) => v.toLocaleString("en-US", { minimumFractionDigits: dec, maximumFractionDigits: dec });
-  const countUp = (el) => {
-    if (el.dataset.done) return;
-    el.dataset.done = "1";
-    const to = parseFloat(el.dataset.to), dec = +el.dataset.dec || 0, suffix = el.dataset.suffix || "";
-    if (reduce) { el.textContent = fmt(to, dec) + suffix; return; }
-    const start = performance.now(), dur = 1600;
-    const tick = (now) => {
-      const t = Math.min(1, (now - start) / dur);
-      const eased = 1 - Math.pow(1 - t, 4);
-      el.textContent = fmt(to * eased, dec) + suffix;
-      if (t < 1) requestAnimationFrame(tick);
-    };
-    requestAnimationFrame(tick);
-  };
-
   // ---- Inline SVG: sent as a data attribute, because st.html strips SVG tags ----
   root.querySelectorAll("[data-svg]").forEach((el) => { if (!el.firstChild) el.innerHTML = el.dataset.svg; });
 
-  // ---- Reveal on scroll ----
+  // ---- Mark sections as seen (a few one-time effects key off .in) ----
   const io = new IntersectionObserver((entries) => {
     for (const e of entries) {
       if (!e.isIntersecting) continue;
       e.target.classList.add("in");
-      e.target.querySelectorAll(".count").forEach(countUp);
       io.unobserve(e.target);
     }
   }, { threshold: 0.25 });
@@ -60,7 +42,7 @@
     sec, kind: sec.dataset.kind, steps: [...sec.querySelectorAll("[data-step]")], last: -1,
     val: sec.querySelector(".t-pct"), year: sec.querySelector(".t-year"), name: sec.querySelector(".t-name"),
     dots: [...sec.querySelectorAll(".dot[data-rank]")], path: sec.querySelector(".line path"),
-    pts: () => [...sec.querySelectorAll(".line .pt")],  // inserted from data-svg, so look them up late
+    pts: () => [...sec.querySelectorAll(".line [data-i]")],  // inserted from data-svg, so look them up late
   }));
   const showStep = (s, idx) => {
     const step = s.steps[idx];
@@ -75,7 +57,10 @@
     if (s.kind === "colors") s.dots.forEach((d) => d.classList.toggle("lit", +d.dataset.rank <= idx));
     if (s.kind === "line" && s.path) {
       s.path.style.strokeDashoffset = 1 - parseFloat(step.dataset.f);
-      s.pts().forEach((c, i) => { c.classList.toggle("on", i <= idx); c.classList.toggle("now", i === idx); });
+      s.pts().forEach((c) => {
+        const i = +c.dataset.i;
+        c.classList.toggle("on", i <= idx); c.classList.toggle("now", i === idx);
+      });
     }
   };
   const onScroll = () => {
@@ -119,11 +104,9 @@
     const wobble = Math.min(gutter * 0.18, 16);
     const top0 = root.getBoundingClientRect().top;
     const sections = [...root.querySelectorAll(":scope > section")];
-    const cue = root.querySelector(".cue span");
-
-    // Start at the scroll cue at the bottom of the opening screen.
-    const c = cue.getBoundingClientRect();
-    const pts = [[c.left + c.width / 2, c.bottom - top0 + 8]];
+    // Start at the foot of the opening screen, on the side the first section takes.
+    const hero = sections[0].getBoundingClientRect();
+    const pts = [[sides[0], hero.bottom - top0 - 24]];
     sections.slice(1).forEach((s, i) => {
       const r = s.getBoundingClientRect(), cs = getComputedStyle(s);
       const top = r.top - top0, bottom = r.bottom - top0;
