@@ -21,15 +21,26 @@ select
     nullif(trim(delek_nm), 'לא ידוע קוד')           as fuel_type,
     trim(technologiat_hanaa_nm)                     as propulsion_technology,
     nullif(trim(hanaa_nm), 'לא ידוע קוד')           as drive_type,
-    -- 0 means "not reported" for these physical measures.
-    nullif(try_cast(nefah_manoa as integer), 0)     as engine_cc,
-    nullif(try_cast(koah_sus as integer), 0)        as horsepower,
-    nullif(try_cast(mishkal_kolel as integer), 0)   as total_weight_kg,
+    -- 0 means "not reported" for these physical measures. Values that cannot be
+    -- true are set to NULL as well (see the data-cleaning notes in README.md):
+    -- an engine size on an electric car, or a few cc on any car.
+    case when trim(technologiat_hanaa_nm) <> 'רכב חשמלי' and try_cast(nefah_manoa as integer) >= 50
+         then try_cast(nefah_manoa as integer) end  as engine_cc,
+    -- The field holds 3 digits, so 999 means "999 or more" (e.g. Ferrari SF90,
+    -- about 1,000 hp in reality): not a real figure.
+    case when try_cast(koah_sus as integer) between 1 and 998
+         then try_cast(koah_sus as integer) end     as horsepower,
+    -- Gross weight under 600 kg (an Audi Q7 at 286 kg) is a typo, not a car.
+    case when try_cast(mishkal_kolel as integer) >= 600
+         then try_cast(mishkal_kolel as integer) end as total_weight_kg,
     nullif(try_cast(mispar_dlatot as integer), 0)   as doors,
     nullif(try_cast(mispar_moshavim as integer), 0) as seats,
     automatic_ind = '1'                             as is_automatic,
     try_cast(mispar_kariot_avir as integer)         as airbags,
-    try_cast(CO2_WLTP as double)                    as co2_wltp_g_km,
+    -- Electric cars emit no CO2 at the tailpipe; a handful are reported with a value.
+    -- Under 5 g/km is below even the cleanest plug-in hybrid.
+    case when trim(technologiat_hanaa_nm) <> 'רכב חשמלי' and try_cast(CO2_WLTP as double) >= 5
+         then try_cast(CO2_WLTP as double) end      as co2_wltp_g_km,
     try_cast(NOX_WLTP as double)                    as nox_wltp_mg_km,
     try_cast(PM_WLTP as double)                     as pm_wltp_mg_km,
     -- 999 is the source's placeholder for "no green index".

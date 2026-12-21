@@ -72,10 +72,21 @@ models:
         description: Trim / equipment level as published, e.g. 'PREMIUM', 'COMFORT'.
       - name: engine_cc
         description: Engine displacement in cc. NULL for electric cars and when not reported.
+        tests:
+          - in_range:
+              arguments: {min_value: 50, max_value: 10000}
       - name: horsepower
-        description: Engine power in horsepower.
+        description: >
+          Engine power in horsepower. NULL when not reported, and for the few cars the source
+          caps at 999 (its 3-digit limit, i.e. "999 or more"), so the true maximum is unknown.
+        tests:
+          - in_range:
+              arguments: {min_value: 1, max_value: 998}
       - name: total_weight_kg
-        description: Gross vehicle weight in kg.
+        description: Gross vehicle weight in kg. Impossible values (under 600 kg) are NULL.
+        tests:
+          - in_range:
+              arguments: {min_value: 600, max_value: 10000}
       - name: seats
         description: Number of seats.
       - name: doors
@@ -88,8 +99,9 @@ models:
       - name: co2_wltp_g_km
         description: >
           CO2 emissions in grams per km under the WLTP test. Lower is cleaner. Only reported for
-          newer models (WLTP replaced NEDC around 2018), so it is NULL for ~60% of vehicles and for
-          almost all electric cars; averages over this column cover only cars that have it.
+          newer models (WLTP replaced NEDC around 2018), so it is NULL for ~60% of vehicles and
+          always NULL for electric cars (no tailpipe); averages over this column cover only cars
+          with an engine that have it. Values under 5 g/km are source errors and are NULL.
       - name: green_index
         description: Israel's "green index" (מדד ירוק) combining all pollutants. Lower is cleaner.
       - name: pollution_group
