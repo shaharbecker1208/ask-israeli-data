@@ -20,7 +20,7 @@ DEMO_WAREHOUSE_PATH = DATA_DIR / "demo_warehouse.duckdb"
 # The demo data release this code expects (built by `python -m ingest.build_demo`).
 # Pinned rather than "latest" so code and data change together: bump the tag when
 # the marts' schema changes and publish a matching release.
-DEMO_DATA_TAG = "data-2026-12-20b"
+DEMO_DATA_TAG = "data-2026-12-21"
 DEFAULT_WAREHOUSE_URL = (
     "https://github.com/shaharbecker1208/ask-israeli-data/releases/download/"
     f"{DEMO_DATA_TAG}/warehouse.duckdb.gz"
