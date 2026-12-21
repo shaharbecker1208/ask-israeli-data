@@ -61,6 +61,7 @@
   const year = scrolly && scrolly.querySelector(".t-year");
   let last = -1;
   const onScroll = () => {
+    walkTrail();
     if (!scrolly) return;
     const r = scrolly.getBoundingClientRect();
     const span = r.height - window.innerHeight;
@@ -71,6 +72,82 @@
     cols.forEach((c, i) => { c.classList.toggle("on", i <= idx); c.classList.toggle("now", i === idx); });
     pct.textContent = cols[idx].dataset.pct + "%";
     year.textContent = cols[idx].dataset.year;
+  };
+
+  // ---- The trail: a marked path from the trailhead down through every station ----
+  // It runs down the side margins and crosses the page in the empty space between
+  // sections, so it never covers text. Scrolling "walks" it: the orange part grows
+  // to the middle of the screen and a marker shows where you are.
+  const NS = "http://www.w3.org/2000/svg";
+  const svgEl = (name, attrs) => {
+    const el = document.createElementNS(NS, name);
+    for (const [k, v] of Object.entries(attrs)) el.setAttribute(k, v);
+    return el;
+  };
+  root.querySelectorAll(":scope > .trail").forEach((old) => old.remove());
+  const trail = svgEl("svg", { class: "trail", "aria-hidden": "true" });
+  const base = svgEl("path", { class: "trail-base" });
+  const walked = svgEl("path", { class: "trail-walked" });
+  const hiker = svgEl("g", { class: "trail-hiker" });
+  hiker.append(svgEl("circle", { class: "halo", r: 15 }), svgEl("circle", { r: 7 }));
+  trail.append(base, walked, hiker);
+  root.prepend(trail);
+
+  let samples = [], total = 0;
+  const layoutTrail = () => {
+    const W = root.clientWidth, H = root.scrollHeight;
+    trail.setAttribute("viewBox", `0 0 ${W} ${H}`);
+    trail.style.height = H + "px";
+    const gutter = Math.max(W * 0.06, (W - 1120) / 2);
+    const sides = [W - gutter / 2, gutter / 2];  // right first: Hebrew starts on the right
+    const wobble = Math.min(gutter * 0.18, 16);
+    const top0 = root.getBoundingClientRect().top;
+    const sections = [...root.querySelectorAll(":scope > section")];
+    const cue = root.querySelector(".cue span");
+
+    // Start at the scroll cue at the bottom of the opening screen.
+    const c = cue.getBoundingClientRect();
+    const pts = [[c.left + c.width / 2, c.bottom - top0 + 8]];
+    sections.slice(1).forEach((s, i) => {
+      const r = s.getBoundingClientRect(), cs = getComputedStyle(s);
+      const top = r.top - top0, bottom = r.bottom - top0;
+      const padT = parseFloat(cs.paddingTop) || window.innerHeight * 0.12;
+      const padB = parseFloat(cs.paddingBottom) || window.innerHeight * 0.12;
+      const x = sides[i % 2];
+      const y1 = top + Math.max(padT, 80) * 0.5, y2 = bottom - Math.max(padB, 80) * 0.5;
+      for (let y = y1; y < y2; y += 150) pts.push([x + wobble * Math.sin(y / 210 + i), y]);
+      pts.push([x, y2]);
+    });
+
+    // Smooth the corners: a quadratic curve through the midpoints of the polyline.
+    let d = `M${pts[0][0]},${pts[0][1]}`;
+    for (let i = 1; i + 1 < pts.length; i++) {
+      const [x, y] = pts[i], [nx, ny] = pts[i + 1];
+      d += ` Q${x},${y} ${(x + nx) / 2},${(y + ny) / 2}`;
+    }
+    d += ` L${pts[pts.length - 1][0]},${pts[pts.length - 1][1]}`;
+    base.setAttribute("d", d);
+    walked.setAttribute("d", d);
+
+    total = walked.getTotalLength();
+    walked.style.strokeDasharray = `${total} ${total}`;
+    samples = [];
+    for (let len = 0; len <= total; len += 12) samples.push([len, walked.getPointAtLength(len)]);
+    walkTrail();
+  };
+
+  const walkTrail = () => {
+    if (!samples.length) return;
+    // Walk to the point level with 60% of the screen height.
+    const target = window.innerHeight * 0.6 - root.getBoundingClientRect().top;
+    let lo = 0, hi = samples.length - 1;
+    while (lo < hi) {  // first sample at or below the target
+      const mid = (lo + hi) >> 1;
+      if (samples[mid][1].y >= target) hi = mid; else lo = mid + 1;
+    }
+    const [len, p] = samples[lo];
+    walked.style.strokeDashoffset = total - len;
+    hiker.setAttribute("transform", `translate(${p.x},${p.y})`);
   };
 
   // ---- Drag to scroll the tiles (mouse); touch scrolls natively ----
@@ -84,5 +161,12 @@
   if (window.__storyScroll) window.__storyScroll.target.removeEventListener("scroll", window.__storyScroll.fn);
   scroller.addEventListener("scroll", onScroll, { passive: true });
   window.__storyScroll = { target: scroller, fn: onScroll };
+
+  // Redraw the trail whenever the layout moves: resizes, late fonts, images.
+  if (window.__storyResize) window.__storyResize.disconnect();
+  window.__storyResize = new ResizeObserver(() => layoutTrail());
+  window.__storyResize.observe(root);
+  document.fonts.ready.then(layoutTrail);
+  layoutTrail();
   onScroll();
 })(100);

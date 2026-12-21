@@ -6,6 +6,8 @@ true after a data refresh. The page is one HTML block with its own CSS and JS
 which st.html gives with unsafe_allow_javascript=True. The JS is ours, never user input.
 """
 
+import base64
+import math
 from dataclasses import dataclass
 from html import escape
 from pathlib import Path
@@ -24,6 +26,7 @@ PROPULSION = [
     ("רכב חשמלי", "חשמלי"),
 ]
 MIX_BASE_YEAR = 2016
+STATIONS = 7  # chapters between the trailhead and the end of the route
 
 
 @dataclass
@@ -131,9 +134,14 @@ def _hero(f: Facts) -> str:
   <div class="hero-brand rv">{WORDMARK}</div>
   <h1 class="hero-number rv">{_count(f.vehicles)}</h1>
   <p class="hero-lead rv">רכבים על הכביש בישראל. כל אחד מהם רשום במאגר פתוח,
-  ויחד הם מספרים סיפור. גללו.</p>
-  <div class="eyebrow rv">מאגר הרכב של משרד התחבורה · מעודכן ל-{escape(f.updated)}</div>
-  <button class="jump rv" data-jump="ask">או שאלו שאלה משלכם</button>
+  ויחד הם מספרים סיפור. יוצאים לדרך: גללו למטה.</p>
+  <ul class="trailhead rv">
+    <li><span class="blaze" aria-hidden="true"></span>מסלול מסומן</li>
+    <li>{STATIONS} תחנות</li>
+    <li>רמת קושי: קלה</li>
+    <li>נתונים מעודכנים ל-{escape(f.updated)}</li>
+  </ul>
+  <button class="jump rv" data-jump="ask">קיצור דרך: שאלו שאלה משלכם</button>
   <div class="cue" aria-hidden="true"><span></span></div>
 </section>"""
 
@@ -152,7 +160,7 @@ def _china(f: Facts) -> str:
 <section class="chapter scrolly" style="--steps:{len(rows)}">
   <div class="sticky">
     <div class="copy">
-      <div class="kicker">01 · מאיפה הם מגיעים</div>
+      <div class="kicker">תחנה 1 · מאיפה הם מגיעים</div>
       <h2>הדרקון<br>נכנס לחניה.</h2>
       <div class="ticker"><span class="t-pct">{first.pct}%</span>
         <span class="t-label">מהרכבים משנת <span class="t-year">{int(first.year)}</span> יוצרו בסין</span></div>
@@ -180,7 +188,7 @@ def _colors(f: Facts) -> str:
     return f"""
 <section class="chapter split">
   <div class="copy">
-    <div class="kicker rv">02 · צבע</div>
+    <div class="kicker rv">תחנה 2 · צבע</div>
     <h2 class="rv">כמעט כל רכב שני<br>הוא {escape(f.top_color)}.</h2>
     <p class="rv"><b>{f.top_color_pct}%</b> מהרכבים בישראל רשומים בצבע "{escape(f.top_color)}".
     ברכבים חשמליים זה מגיע ל-{f.top_color_ev_pct}%.</p>
@@ -214,7 +222,7 @@ def _mix(f: Facts) -> str:
     regular = new["הנעה רגילה"]
     return f"""
 <section class="chapter band">
-  <div class="kicker rv">03 · מה מניע אותם</div>
+  <div class="kicker rv">תחנה 3 · מה מניע אותם</div>
   <h2 class="rv">רק {regular:.0f}% מרכבי {latest}<br>נוסעים על מנוע רגיל בלבד.</h2>
   <p class="rv">ב-{MIX_BASE_YEAR} כמעט כולם. היום רוב הרכבים החדשים היברידיים, פלאג-אין או חשמליים.</p>
   <div class="viz stacks rv">{old_bar}{new_bar}</div>
@@ -241,7 +249,7 @@ def _power(f: Facts) -> str:
     rivals_html = f'<ul class="rivals rv"><li class="lead">באותו הספק בדיוק:</li>{rivals}</ul>' if rivals else ""
     return f"""
 <section class="chapter center">
-  <div class="kicker rv">04 · כוח</div>
+  <div class="kicker rv">תחנה 4 · כוח</div>
   <h2 class="rv">{headline}</h2>
   <div class="giant rv">{_count(hp)}<span class="unit">כ"ס</span></div>
   <p class="rv">{who}</p>
@@ -261,7 +269,7 @@ def _race(f: Facts) -> str:
     )
     return f"""
 <section class="chapter">
-  <div class="kicker rv">05 · פוטו פיניש</div>
+  <div class="kicker rv">תחנה 5 · פוטו פיניש</div>
   <h2 class="rv">הדגם הנפוץ בישראל<br>מנצח ב-{_n(gap)} רכבים.</h2>
   <p class="rv">מתוך {_n(f.vehicles)} רכבים, {escape(a.brand)} {escape(a.model)} ו{escape(b.brand)} {escape(b.model)}
   כמעט צמודות.</p>
@@ -276,7 +284,7 @@ def _rarities(f: Facts) -> str:
               f'<span>{escape(str(r.model))}</span></div></div>' for r in f.one_offs.itertuples()]
     return f"""
 <section class="chapter">
-  <div class="kicker rv">06 · יחידים במינם</div>
+  <div class="kicker rv">תחנה 6 · יחידים במינם</div>
   <h2 class="rv">יש מותגים<br>עם רכב אחד בלבד.</h2>
   <p class="rv">{len(f.one_offs)} מותגים רשומים במאגר עם רכב יחיד. גררו הצידה.</p>
   <div class="tiles rv">{"".join(tiles)}</div>
@@ -305,7 +313,7 @@ def _co2(f: Facts) -> str:
     return f"""
 <section class="chapter split">
   <div class="copy">
-    <div class="kicker rv">07 · אוויר</div>
+    <div class="kicker rv">תחנה 7 · אוויר</div>
     <h2 class="rv">{drop:.0f}% פחות CO₂<br>בתוך {int(last.year - first.year)} שנים.</h2>
     <p class="rv">רכב חדש עם מנוע פולט בממוצע {int(last.co2)} גרם CO₂ לק"מ, לעומת {int(first.co2)} ב-{int(first.year)}.
     (רכבים חשמליים לא פולטים בכלל, ולכן לא נכללים בממוצע.)</p>
@@ -318,14 +326,39 @@ def _co2(f: Facts) -> str:
 def _outro(f: Facts) -> str:
     return f"""
 <section class="outro" id="ask">
-  <div class="kicker rv">08 · עכשיו תורכם</div>
+  <div class="kicker rv">סוף המסלול · עכשיו תורכם</div>
   <h2 class="rv">יש לכם שאלה<br>שלא הופיעה כאן?</h2>
   <p class="rv">כתבו אותה בעברית או באנגלית. נחפש את התשובה בכל {f.vehicles / 1e6:.1f} מיליון הרכבים.</p>
 </section>"""
 
 
+def _topo_map() -> str:
+    """Faint contour lines, like a hiking map, as a data URI for a CSS background.
+
+    Each hill is a set of closed rings whose radius wobbles with a few sine waves,
+    so the lines look surveyed rather than geometric.
+    """
+    rings = []
+    for cx, cy, count, phase in [(1180, 260, 9, 0.0), (260, 760, 7, 1.7), (760, 40, 4, 3.1)]:
+        for k in range(1, count + 1):
+            pts = []
+            for step in range(73):
+                a = 2 * math.pi * step / 72
+                r = (34 + 42 * k) * (1 + 0.13 * math.sin(3 * a + phase + k * 0.35)
+                                     + 0.07 * math.sin(5 * a + 1.3 * phase)
+                                     + 0.05 * math.cos(2 * a + k))
+                pts.append(f"{cx + r * math.cos(a):.0f},{cy + r * 0.78 * math.sin(a):.0f}")
+            rings.append(f'<polyline points="{" ".join(pts)}"/>')
+    svg = ('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1440 900" preserveAspectRatio="xMidYMid slice">'
+           '<g fill="none" stroke="#064f6e" stroke-opacity="0.07" stroke-width="1.4">'
+           + "".join(rings) + "</g></svg>")
+    return "data:image/svg+xml;base64," + base64.b64encode(svg.encode()).decode()
+
+
 def render(f: Facts) -> str:
     css = (STATIC / "story.css").read_text(encoding="utf-8")
+    # The map is generated here and passed through CSS, because st.html strips SVG markup.
+    css += '\n.story .hero { background-image: url("' + _topo_map() + '"); }\n'
     js = (STATIC / "story.js").read_text(encoding="utf-8")
     body = "".join([_hero(f), _china(f), _colors(f), _mix(f), _power(f), _race(f), _rarities(f), _co2(f), _outro(f)])
     return f'<style>{css}</style><div class="story">{body}</div><script>{js}</script>'
