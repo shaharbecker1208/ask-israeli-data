@@ -38,7 +38,10 @@ def main() -> int:
         "SELECT table_name FROM duckdb_tables() WHERE database_name = 'src' AND schema_name = 'marts'"
     ).fetchall()]
     if not marts:
-        raise SystemExit("No marts tables found. Run dbt first: dbt build --project-dir dbt_project --profiles-dir dbt_project")
+        raise SystemExit(
+            "No marts tables found. Run dbt first: "
+            "dbt build --project-dir dbt_project --profiles-dir dbt_project"
+        )
     con.execute("CREATE SCHEMA marts")
     con.execute("CREATE SCHEMA raw")
     for table in marts:

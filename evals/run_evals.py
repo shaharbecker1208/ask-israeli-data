@@ -8,6 +8,7 @@ Usage (from the project root):
 """
 
 import argparse
+import contextlib
 import statistics
 import sys
 import time
@@ -27,10 +28,8 @@ QUESTIONS_PATH = Path(__file__).with_name("questions.yaml")
 def _numbers(row: pd.Series) -> list[float]:
     out = []
     for v in row:
-        try:
+        with contextlib.suppress(TypeError, ValueError):  # skip non-numeric cells
             out.append(float(v))
-        except (TypeError, ValueError):
-            pass
     return out
 
 
@@ -113,9 +112,12 @@ def main(argv: list[str] | None = None) -> int:
 
     if args.out:
         args.out.parent.mkdir(parents=True, exist_ok=True)
-        lines = [f"# Eval results: {llm.name}", "", summary, "", "| Result | Question | Seconds | Retries |", "|---|---|---|---|"]
+        lines = [f"# Eval results: {llm.name}", "", summary, "",
+                 "| Result | Question | Seconds | Retries |", "|---|---|---|---|"]
         for q, a, p in rows:
-            lines.append(f"| {'⏳' if p is None else ('✅' if p else '❌')} | {q['question']} | {a.seconds:.1f} | {max(len(a.attempts) - 1, 0)} |")
+            mark = "⏳" if p is None else ("✅" if p else "❌")
+            retries = max(len(a.attempts) - 1, 0)
+            lines.append(f"| {mark} | {q['question']} | {a.seconds:.1f} | {retries} |")
         args.out.write_text("\n".join(lines) + "\n", encoding="utf-8")
         print(f"Report written to {args.out}")
     return 0 if answered and passed == len(answered) else 1
