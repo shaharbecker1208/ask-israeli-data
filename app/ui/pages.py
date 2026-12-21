@@ -9,8 +9,9 @@ import streamlit as st
 
 from app import db
 from app.agent import Answer, ask
-from app.config import MAX_QUESTIONS_PER_SESSION
+from app.config import MAX_QUESTION_CHARS, MAX_QUESTIONS_PER_10_MIN, MAX_QUESTIONS_PER_SESSION
 from app.llm import ProviderBusyError, get_llm
+from app.ratelimit import SlidingWindowLimiter
 from app.schema_context import load_docs
 from app.sql_guard import UnsafeSQLError
 from app.ui import story
@@ -52,6 +53,9 @@ LIMIT 15""",
 }
 
 
+# Shared by every visitor of this server process (module state outlives sessions).
+SITE_LIMITER = SlidingWindowLimiter(MAX_QUESTIONS_PER_10_MIN, window=600)
+
 # --- Shared pieces -----------------------------------------------------------
 
 
@@ -62,6 +66,13 @@ def html(markup: str) -> None:
 def show_table(df: pd.DataFrame, height: int | None = None) -> None:
     kwargs = {"height": height} if height else {}
     st.dataframe(rtl_table(df), hide_index=True, width="stretch", **kwargs)
+
+
+def csv_bytes(df: pd.DataFrame) -> bytes:
+    """The result as CSV for Excel. Text cells that start like a formula get a leading
+    apostrophe, so opening the file never runs a formula (CSV injection)."""
+    safe = df.map(lambda v: f"'{v}" if isinstance(v, str) and v[:1] in ("=", "+", "-", "@") else v)
+    return safe.to_csv(index=False).encode("utf-8-sig")
 
 
 def page_header(title: str, lead: str) -> None:
@@ -93,7 +104,7 @@ def question_box(key: str) -> None:
     because changing the page (session_state.nav) is only allowed there."""
     with st.form(f"form_{key}", border=False):
         field, button = st.columns([6, 1], vertical_alignment="bottom")
-        field.text_input("שאלה", key=key, label_visibility="collapsed",
+        field.text_input("שאלה", key=key, label_visibility="collapsed", max_chars=MAX_QUESTION_CHARS,
                          placeholder="למשל: כמה טויוטות משנת 2020 יש על הכביש?")
         button.form_submit_button("שאלו", type="primary", width="stretch", on_click=_on_submit, args=(key,))
     st.pills("הצעות", SUGGESTIONS, key=f"{key}_suggestion", on_change=_on_suggestion,
@@ -166,7 +177,7 @@ def render_answer(answer: Answer) -> None:
             with tools[0].popover("טבלה"):
                 show_table(answer.result)
         tools[1].download_button(
-            "CSV", answer.result.to_csv(index=False).encode("utf-8-sig"),
+            "CSV", csv_bytes(answer.result),
             file_name="answer.csv", mime="text/csv", key=f"dl-{id(answer)}",
         )
 
@@ -180,9 +191,13 @@ def ask_page(con: duckdb.DuckDBPyConnection, schema: str) -> None:
     pending = st.session_state.pop("pending", None)
     if pending:
         used = st.session_state.get("questions_asked", 0)
-        if used >= MAX_QUESTIONS_PER_SESSION:
+        if len(pending) > MAX_QUESTION_CHARS:  # max_chars is only enforced in the browser
+            html(f'<div class="notice">השאלה ארוכה מדי (עד {MAX_QUESTION_CHARS} תווים).</div>')
+        elif used >= MAX_QUESTIONS_PER_SESSION:
             html(f'<div class="notice">הגעתם למכסה של {MAX_QUESTIONS_PER_SESSION} שאלות לביקור. '
                  "רעננו את הדף מאוחר יותר כדי לשאול שוב.</div>")
+        elif not SITE_LIMITER.try_acquire():
+            html('<div class="notice">האתר מקבל עכשיו הרבה שאלות. נסו שוב בעוד כמה דקות.</div>')
         else:
             st.session_state.questions_asked = used + 1
             with st.spinner("מחפשים את התשובה בין מיליוני רכבים..."):
@@ -241,7 +256,9 @@ def _tables(con: duckdb.DuckDBPyConnection, query) -> None:
     schema, table = choice.split(".", 1)
     doc = docs.get(table, {}) if schema == "marts" else {}
 
-    row_count = query(f'SELECT count(*) AS n FROM "{schema}"."{table}"').iloc[0, 0]
+    # The names come from the database's own table list, but quote them properly anyway.
+    ident = ".".join('"' + part.replace('"', '""') + '"' for part in (schema, table))
+    row_count = query(f"SELECT count(*) AS n FROM {ident}").iloc[0, 0]
     cols = db.table_columns(con, schema, table)
     descriptions = {c["name"]: " ".join(str(c.get("description", "")).split()) for c in doc.get("columns", [])}
     cols["description"] = cols["column_name"].map(descriptions).fillna("")
@@ -251,7 +268,7 @@ def _tables(con: duckdb.DuckDBPyConnection, query) -> None:
          f'<div class="meta">{row_count:,} שורות · {len(cols)} עמודות</div>')
     show_table(cols, height=min(560, 38 + 35 * len(cols)))
     html('<div class="sql-label">50 שורות ראשונות</div>')
-    show_table(query(f'SELECT * FROM "{schema}"."{table}"', 50), height=420)
+    show_table(query(f"SELECT * FROM {ident}", 50), height=420)
 
 
 def _sql_editor(con: duckdb.DuckDBPyConnection) -> None:
@@ -279,4 +296,4 @@ def _sql_editor(con: duckdb.DuckDBPyConnection) -> None:
     show_table(result, height=min(480, 38 + 35 * len(result)))
     html('<div class="sql-label">השאילתה שהורצה</div>')
     st.code(executed, language="sql")
-    st.download_button("הורדת CSV", result.to_csv(index=False).encode("utf-8-sig"), "result.csv", "text/csv")
+    st.download_button("הורדת CSV", csv_bytes(result), "result.csv", "text/csv")

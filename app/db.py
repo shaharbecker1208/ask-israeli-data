@@ -1,15 +1,25 @@
 """Read-only access to the DuckDB warehouse."""
 
 import gzip
+import hashlib
 import os
 import shutil
+import threading
 from pathlib import Path
 
 import duckdb
 import pandas as pd
 import requests
 
-from app.sql_guard import DEFAULT_MAX_ROWS, guard
+from app.sql_guard import DEFAULT_MAX_ROWS, UnsafeSQLError, guard
+
+# Longest a single query may run. Without it one SELECT (say, a sum over a trillion-row
+# range()) would keep the shared server busy for everyone.
+QUERY_TIMEOUT_SECONDS = 15
+
+
+class QueryTimeoutError(UnsafeSQLError):
+    """The query ran longer than QUERY_TIMEOUT_SECONDS and was stopped."""
 
 DATA_DIR = Path(__file__).resolve().parent.parent / "data"
 # Built locally by `python -m ingest.run` + dbt.
@@ -21,24 +31,47 @@ DEMO_WAREHOUSE_PATH = DATA_DIR / "demo_warehouse.duckdb"
 # Pinned rather than "latest" so code and data change together: bump the tag when
 # the marts' schema changes and publish a matching release.
 DEMO_DATA_TAG = "data-2026-12-21"
+# SHA-256 of that release's warehouse.duckdb.gz (GitHub shows it as the asset's digest).
+# The download is checked against it, so a swapped or corrupted file is never opened.
+DEMO_DATA_SHA256 = "cc5d811359731c06066d5f3d1d0a644e6749dfee9f21bf407f3795225c9ceeab"
 DEFAULT_WAREHOUSE_URL = (
     "https://github.com/shaharbecker1208/ask-israeli-data/releases/download/"
     f"{DEMO_DATA_TAG}/warehouse.duckdb.gz"
 )
 
 
+class _HashingReader:
+    """Wraps a stream and hashes every byte read through it."""
+
+    def __init__(self, raw):
+        self._raw = raw
+        self.sha256 = hashlib.sha256()
+
+    def read(self, size: int = -1) -> bytes:
+        data = self._raw.read(size)
+        self.sha256.update(data)
+        return data
+
+
 def download_warehouse(path: Path = DEMO_WAREHOUSE_PATH) -> None:
-    """Download and unzip the published warehouse to `path`."""
+    """Download, verify and unzip the published warehouse to `path`."""
     url = os.getenv("WAREHOUSE_URL", DEFAULT_WAREHOUSE_URL)
+    # A custom URL brings its own checksum (or none); the default release is pinned.
+    expected = os.getenv("WAREHOUSE_SHA256") or (DEMO_DATA_SHA256 if url == DEFAULT_WAREHOUSE_URL else None)
     path.parent.mkdir(parents=True, exist_ok=True)
     tmp = path.with_suffix(".part")
     with requests.get(url, stream=True, timeout=60) as response:
         response.raise_for_status()
         response.raw.decode_content = True
         # Unzip while streaming, so the compressed file never sits on disk.
-        with gzip.GzipFile(fileobj=response.raw) as src, open(tmp, "wb") as dst:
+        hashed = _HashingReader(response.raw)
+        with gzip.GzipFile(fileobj=hashed) as src, open(tmp, "wb") as dst:
             shutil.copyfileobj(src, dst, length=4 * 1024 * 1024)
-    tmp.replace(path)  # only a complete download gets the real name
+        hashed.read()  # the gzip reader can stop before the stream's last bytes
+    if expected and hashed.sha256.hexdigest() != expected.lower():
+        tmp.unlink(missing_ok=True)
+        raise OSError(f"The downloaded warehouse does not match its checksum ({url}).")
+    tmp.replace(path)  # only a complete, verified download gets the real name
     path.with_suffix(".version").write_text(DEMO_DATA_TAG, encoding="utf-8")
 
 
@@ -84,8 +117,16 @@ def connect(path: Path = WAREHOUSE_PATH) -> duckdb.DuckDBPyConnection:
     return duckdb.connect(
         str(path),
         read_only=True,
-        # memory_limit keeps DuckDB well inside the ~2.7 GB a free hosted app gets.
-        config={"enable_external_access": False, "memory_limit": "1GB"},
+        config={
+            "enable_external_access": False,
+            # Keeps DuckDB well inside the ~2.7 GB a free hosted app gets.
+            "memory_limit": "1GB",
+            # No extension may be installed or loaded behind our back.
+            "autoinstall_known_extensions": False,
+            "autoload_known_extensions": False,
+            # Freeze all of the above: no query can switch them back on.
+            "lock_configuration": True,
+        },
     )
 
 
@@ -97,7 +138,19 @@ def run_query(
     # A cursor per query: Streamlit serves sessions from several threads, and a
     # DuckDB connection must not be used from more than one thread at a time.
     with con.cursor() as cur:
-        return safe_sql, cur.execute(safe_sql).df()
+        timer = threading.Timer(QUERY_TIMEOUT_SECONDS, cur.interrupt)
+        timer.start()
+        try:
+            return safe_sql, cur.execute(safe_sql).df()
+        except duckdb.InterruptException as exc:
+            raise QueryTimeoutError(
+                f"The query ran longer than {QUERY_TIMEOUT_SECONDS} seconds and was stopped."
+            ) from exc
+        except duckdb.PermissionException as exc:
+            # DuckDB's message names server paths; the user only needs the rule.
+            raise UnsafeSQLError("Access to files, the network and settings is disabled.") from exc
+        finally:
+            timer.cancel()
 
 
 def list_tables(con: duckdb.DuckDBPyConnection) -> pd.DataFrame:

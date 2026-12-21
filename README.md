@@ -66,13 +66,24 @@ flowchart LR
 
 ### Safety
 
-Generated SQL never touches anything it shouldn't:
+The app runs SQL written by a language model, and the developers tab accepts any SQL a visitor
+types, so every query is treated as hostile. SQL injection is handled by design: user text is
+never pasted into the app's own SQL (the few app queries use parameters or quoted identifiers),
+and arbitrary SQL can only run inside these limits:
 
 - **`sql_guard.py`**: DuckDB's own parser must see exactly one `SELECT` statement, the text
   must start with `SELECT` or `WITH`, and the query is wrapped in a `LIMIT`.
 - **`db.py`**: the connection is read-only with `enable_external_access = false`, so even a valid
-  `SELECT` cannot call `read_csv('C:/...')` or fetch a URL.
-- Each visitor to the hosted demo can ask a limited number of questions, to protect the API quota.
+  `SELECT` cannot call `read_csv('C:/...')` or fetch a URL. Extensions can't be loaded, and
+  `lock_configuration` stops any query from switching these settings back. Every query is
+  stopped after 15 seconds and DuckDB is capped at 1 GB, so one heavy query can't freeze the
+  server. Errors are reworded so they never show server paths.
+- **The hosted data** is checked against a pinned SHA-256 before it is opened.
+- **The LLM**: questions are capped at 300 characters, each visitor gets 20 questions, and a
+  site-wide limit (60 per 10 minutes) holds even when someone keeps reloading the page. The
+  prompt treats the question as data, and whatever the model writes still passes the guard;
+  its titles are HTML-escaped before display.
+- **Downloads**: CSV cells that look like spreadsheet formulas are neutralised.
 
 ## Accuracy
 
@@ -160,7 +171,8 @@ python -m ingest.run --force
 dbt build --project-dir dbt_project --profiles-dir dbt_project
 python -m ingest.build_demo                    # writes data/demo/warehouse.duckdb.gz
 gh release create data-<date> data/demo/warehouse.duckdb.gz --title "Demo data <date>"
-# then set DEMO_DATA_TAG in app/db.py to data-<date> and push
+# then set DEMO_DATA_TAG in app/db.py to data-<date>, set DEMO_DATA_SHA256 to the asset's
+# SHA-256 (Get-FileHash data/demo/warehouse.duckdb.gz), and push
 ```
 
 Secrets (`GEMINI_API_KEY`, optionally `GEMINI_MODEL`) go in the app's Secrets on Streamlit Cloud,
@@ -175,7 +187,7 @@ wakes it if needed, so visitors don't land on a sleeping app.
 ```
 ingest/        find datasets on data.gov.il, download, load raw tables, package demo data
 dbt_project/   staging + marts models, tests, and the column docs (the semantic layer)
-app/           sql_guard, db, llm (Gemini/Ollama), schema_context, agent
+app/           sql_guard, db, llm (Gemini/Ollama), schema_context, agent, ratelimit
 app/ui/        theme (RTL, palette), the scrolling story (story.py + static/), charts, pages
 scripts/       keep_awake.py (used by the keep-awake workflow)
 evals/         eval questions with expected answers, runner, results

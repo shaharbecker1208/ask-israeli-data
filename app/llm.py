@@ -40,8 +40,10 @@ class GeminiLLM:
             raise RuntimeError("GEMINI_API_KEY is not set (put it in .env or the app's Secrets).")
         # Imported here so Ollama-only setups don't need the Gemini SDK configured.
         from google import genai
+        from google.genai import types
 
-        self._client = genai.Client(api_key=api_key)
+        # A stuck request must not hold a server thread forever (milliseconds).
+        self._client = genai.Client(api_key=api_key, http_options=types.HttpOptions(timeout=60_000))
         self.model = model
         self.name = f"Gemini · {model}"
 
@@ -93,7 +95,7 @@ class OllamaLLM:
     def __init__(self, model: str, host: str):
         import ollama
 
-        self._client = ollama.Client(host=host)
+        self._client = ollama.Client(host=host, timeout=180)
         self.model = model
         self.name = f"Ollama · {model}"
 
