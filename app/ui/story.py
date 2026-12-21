@@ -14,8 +14,6 @@ from pathlib import Path
 
 import pandas as pd
 
-from app.ui.theme import WORDMARK
-
 STATIC = Path(__file__).parent / "static"
 
 # The registry's propulsion values, in the order they stack, with short display names.
@@ -26,7 +24,6 @@ PROPULSION = [
     ("רכב חשמלי", "חשמלי"),
 ]
 MIX_BASE_YEAR = 2016
-STATIONS = 7  # chapters between the trailhead and the end of the route
 
 
 @dataclass
@@ -131,13 +128,13 @@ def _count(value: float, decimals: int = 0, suffix: str = "") -> str:
 def _hero(f: Facts) -> str:
     return f"""
 <section class="hero">
-  <div class="hero-brand rv">{WORDMARK}</div>
+  <div class="hero-brand rv"><span class="wordmark">שביל <span class="wm-caret" aria-hidden="true"></span><span
+    class="wm-insert"><span class="wm-small">רכבי</span></span>ישראל</span></div>
   <h1 class="hero-number rv">{_count(f.vehicles)}</h1>
   <p class="hero-lead rv">רכבים על הכביש בישראל. כל אחד מהם רשום במאגר פתוח,
   ויחד הם מספרים סיפור. יוצאים לדרך: גללו למטה.</p>
   <ul class="trailhead rv">
     <li><span class="blaze" aria-hidden="true"></span>מסלול מסומן</li>
-    <li>{STATIONS} תחנות</li>
     <li>רמת קושי: קלה</li>
     <li>נתונים מעודכנים ל-{escape(f.updated)}</li>
   </ul>
@@ -146,29 +143,56 @@ def _hero(f: Facts) -> str:
 </section>"""
 
 
+# The climb of Chinese cars, in phases: (lowest share that starts the phase, its name).
+CHINA_PHASES = [(0, "כמעט ולא קיימים"), (1, "הצעדים הראשונים"), (10, "ההמראה"), (25, "ההשתלטות")]
+
+
+def _china_phases(rows: pd.DataFrame) -> list[int]:
+    """The phase of each year. Uses the running maximum, so a dip year stays in its phase."""
+    phases, top = [], 0.0
+    for pct in rows.pct:
+        top = max(top, pct)
+        phases.append(max(i for i, (start, _) in enumerate(CHINA_PHASES) if top >= start))
+    return phases
+
+
 def _china(f: Facts) -> str:
     rows = f.china_by_year
     first, last = rows.iloc[0], rows.iloc[-1]
     peak = max(rows.pct.max(), 1)
+    phase_of = _china_phases(rows)
+    used = sorted(set(phase_of))
+    at = {phase: i for i, phase in enumerate(used)}  # scroll step of each phase
     bars = "".join(
-        f'<div class="col" data-step data-year="{int(r.year)}" data-val="{r.pct}%">'
+        f'<div class="col" data-at="{at[ph]}">'
         f'<div class="col-bar" style="--h:{r.pct / peak:.3f}"></div>'
         f'<div class="col-year">{str(int(r.year))[2:]}\'</div></div>'
-        for r in rows.itertuples()
+        for r, ph in zip(rows.itertuples(), phase_of, strict=True)
     )
+    steps = []
+    for phase in used:
+        years = rows[[ph == phase for ph in phase_of]]
+        y0, y1 = int(years.year.iloc[0]), int(years.year.iloc[-1])
+        span = f"{y0}–{y1}" if y0 != y1 else f"{y0}"
+        steps.append(f'<li data-step data-year="{y1}" data-val="{years.pct.iloc[-1]}%" '
+                     f'data-name="{span} · {CHINA_PHASES[phase][1]}"></li>')
+    first_step = rows[[ph == used[0] for ph in phase_of]]
     return f"""
-<section class="chapter scrolly" data-kind="cols" style="--steps:{len(rows)}">
+<section class="chapter scrolly" data-kind="cols" style="--steps:{len(used)}; --step-h:38vh">
   <div class="sticky">
     <div class="copy">
-      <div class="kicker">תחנה 1 · מאיפה הם מגיעים</div>
+      <div class="kicker">מאיפה הם מגיעים</div>
       <h2>הדרקון<br>נכנס לחניה.</h2>
-      <div class="ticker"><span class="t-pct">{first.pct}%</span>
-        <span class="t-label">מהרכבים משנת <span class="t-year">{int(first.year)}</span> יוצרו בסין</span></div>
+      <div class="t-phase"><span class="t-name"></span></div>
+      <div class="ticker"><span class="t-pct">{first_step.pct.iloc[-1]}%</span>
+        <span class="t-label">מהרכבים משנת
+          <span class="t-year">{int(first_step.year.iloc[-1])}</span> יוצרו בסין</span></div>
       <p>ב-{int(first.year)} זה היה {first.pct}%. ב-{int(last.year)} כבר {last.pct}%.
       המותג הסיני הנפוץ של {int(last.year)} הוא <b>{escape(f.china_brand)}</b>, עם {_n(f.china_brand_cars)} רכבים,
       והרכב הראשון שלו כאן הוא משנת {f.china_brand_since}.</p>
     </div>
     <div class="viz cols" role="img" aria-label="אחוז הרכבים מתוצרת סין לפי שנת ייצור">{bars}</div>
+    <ol class="steps" hidden>{"".join(steps)}</ol>
   </div>
 </section>"""
 
@@ -191,7 +215,7 @@ def _colors(f: Facts) -> str:
 <section class="chapter scrolly sc-colors" data-kind="colors" style="--steps:{len(f.colors)}">
   <div class="sticky">
     <div class="copy">
-      <div class="kicker">תחנה 2 · צבע</div>
+      <div class="kicker">צבע</div>
       <h2>כמעט כל רכב שני<br>הוא {escape(f.top_color)}.</h2>
       <div class="ticker"><span class="t-pct">{first.pct}%</span>
         <span class="t-label">מהרכבים בצבע <span class="t-name">{escape(first.color)}</span></span></div>
@@ -229,10 +253,10 @@ def _mix(f: Facts) -> str:
     regular = new[PROPULSION[0][0]]
     first = shares(years[0])[PROPULSION[0][0]]
     return f"""
-<section class="chapter scrolly band" data-kind="cols" style="--steps:{len(years)}">
+<section class="chapter scrolly band" data-kind="cols" style="--steps:{len(years)}; --step-h:13vh">
   <div class="sticky">
     <div class="copy">
-      <div class="kicker">תחנה 3 · מה מניע אותם</div>
+      <div class="kicker">מה מניע אותם</div>
       <h2>רק {regular:.0f}% מרכבי {latest}<br>נוסעים על מנוע רגיל.</h2>
       <div class="ticker"><span class="t-pct">{first:.0f}%</span>
         <span class="t-label">מרכבי <span class="t-year">{years[0]}</span> עם מנוע רגיל בלבד</span></div>
@@ -262,7 +286,7 @@ def _power(f: Facts) -> str:
     rivals_html = f'<ul class="rivals rv"><li class="lead">באותו הספק בדיוק:</li>{rivals}</ul>' if rivals else ""
     return f"""
 <section class="chapter center">
-  <div class="kicker rv">תחנה 4 · כוח</div>
+  <div class="kicker rv">כוח</div>
   <h2 class="rv">{headline}</h2>
   <div class="giant rv">{_count(hp)}<span class="unit">כ"ס</span></div>
   <p class="rv">{who}</p>
@@ -282,7 +306,7 @@ def _race(f: Facts) -> str:
     )
     return f"""
 <section class="chapter">
-  <div class="kicker rv">תחנה 5 · פוטו פיניש</div>
+  <div class="kicker rv">פוטו פיניש</div>
   <h2 class="rv">הדגם הנפוץ בישראל<br>מנצח ב-{_n(gap)} רכבים.</h2>
   <p class="rv">מתוך {_n(f.vehicles)} רכבים, {escape(a.brand)} {escape(a.model)} ו{escape(b.brand)} {escape(b.model)}
   כמעט צמודות.</p>
@@ -297,7 +321,7 @@ def _rarities(f: Facts) -> str:
               f'<span>{escape(str(r.model))}</span></div></div>' for r in f.one_offs.itertuples()]
     return f"""
 <section class="chapter">
-  <div class="kicker rv">תחנה 6 · יחידים במינם</div>
+  <div class="kicker rv">יחידים במינם</div>
   <h2 class="rv">יש מותגים<br>עם רכב אחד בלבד.</h2>
   <p class="rv">{len(f.one_offs)} מותגים רשומים במאגר עם רכב יחיד. גררו הצידה.</p>
   <div class="tiles rv">{"".join(tiles)}</div>
@@ -329,7 +353,7 @@ def _co2(f: Facts) -> str:
 <section class="chapter scrolly sc-line" data-kind="line" style="--steps:{len(rows)}">
   <div class="sticky">
     <div class="copy">
-      <div class="kicker">תחנה 7 · אוויר</div>
+      <div class="kicker">אוויר</div>
       <h2>{drop:.0f}% פחות CO₂<br>בתוך {int(last.year - first.year)} שנים.</h2>
       <div class="ticker"><span class="t-pct">{int(first.co2)}</span>
         <span class="t-label">גרם CO₂ לק"מ, בממוצע לרכב חדש משנת
@@ -346,7 +370,7 @@ def _co2(f: Facts) -> str:
 def _outro(f: Facts) -> str:
     return f"""
 <section class="outro" id="ask">
-  <div class="kicker rv">סוף המסלול · עכשיו תורכם</div>
+  <div class="kicker rv">סוף המסלול</div>
   <h2 class="rv">יש לכם שאלה<br>שלא הופיעה כאן?</h2>
   <p class="rv">כתבו אותה בעברית או באנגלית. נחפש את התשובה בכל {f.vehicles / 1e6:.1f} מיליון הרכבים.</p>
 </section>"""

@@ -54,7 +54,32 @@
 .story .trailhead li + li::before { content: "·"; margin: 0 0.7rem; color: rgba(6, 79, 110, 0.35); }
 .story .trailhead li:first-child { font-weight: 700; color: var(--teal); }
 .story .hero-brand { margin-bottom: 1.4rem; }
-.story .hero-brand .wordmark { font-size: clamp(1.6rem, 3vw, 2.4rem); }
+.story .hero-brand .wordmark { font-size: clamp(2.2rem, 5vw, 3.6rem); }
+/* The name game: it opens as "שביל ישראל"; a proofreader's caret appears in the gap
+   and "רכבי" is written in, small and quiet, like a correction on a trail sign. */
+.story .wm-insert {
+  display: inline-block; max-width: 0; overflow: hidden; white-space: nowrap; vertical-align: bottom;
+  transition: max-width 0.9s cubic-bezier(.2,.7,.2,1) 1.5s;
+}
+.story .hero-brand.in .wm-insert { max-width: 3.4em; }
+.story .wm-insert .wm-small {
+  display: inline-block; opacity: 0; transform: translateY(-0.5em); margin-inline-end: 0.28em;
+  transition: opacity 0.5s 1.9s, transform 0.7s cubic-bezier(.3,1.4,.5,1) 1.9s;
+}
+.story .hero-brand.in .wm-insert .wm-small { opacity: 1; transform: none; }
+.story .wm-caret { position: relative; display: inline-block; width: 0; }
+.story .wm-caret::after {
+  content: ""; position: absolute; top: 0.86em; left: -0.02em; width: 0.2em; height: 0.2em;
+  border-top: 2.5px solid var(--orange); border-left: 2.5px solid var(--orange);
+  opacity: 0; transform: rotate(45deg) scale(0);
+}
+.story .hero-brand.in .wm-caret::after { animation: wm-caret 2.8s cubic-bezier(.2,.7,.2,1) 0.7s forwards; }
+@keyframes wm-caret {
+  0% { opacity: 0; transform: rotate(45deg) scale(0); }
+  18% { opacity: 1; transform: rotate(45deg) scale(1); }
+  70% { opacity: 1; transform: rotate(45deg) scale(1); }
+  100% { opacity: 0; transform: rotate(45deg) scale(1) translate(-0.3em, -0.3em); }
+}
 .story .eyebrow { font-size: 0.95rem; font-weight: 500; color: var(--ink-2); margin-top: 1.6rem; }
 .story .hero-number {
   font-size: clamp(4.2rem, 15vw, 13rem); font-weight: 900; letter-spacing: -0.055em; line-height: 0.9;
@@ -84,7 +109,8 @@
 @keyframes cue { 0% { opacity: 0; transform: translateY(0); } 30% { opacity: 1; } 100% { opacity: 0; transform: translateY(14px); } }
 
 /* ---------- Scrollytelling (China): a tall section with a pinned screen ---------- */
-.story .scrolly { height: calc(100vh + var(--steps) * 22vh); padding-top: 0; padding-bottom: 0; background: #fffdf5; }
+/* --step-h: how far one scroll step goes; a section sets it to suit its number of steps. */
+.story .scrolly { height: calc(100vh + var(--steps) * var(--step-h, 22vh)); padding-top: 0; padding-bottom: 0; background: #fffdf5; }
 .story .scrolly .sticky {
   position: sticky; top: 0; height: 100vh; display: grid; grid-template-columns: 1fr 1.1fr; gap: 5vw; align-items: center;
 }
@@ -94,6 +120,7 @@
   direction: ltr; color: var(--teal); min-width: 3.2ch;
 }
 .story .t-label { font-size: 1.15rem; color: var(--ink-2); }
+.story .t-phase { font-size: 1rem; font-weight: 700; color: var(--deep-orange); min-height: 1.5em; margin-bottom: 0.3rem; }
 .story .t-year { font-weight: 700; color: var(--teal); }
 .story .cols { display: flex; align-items: flex-end; gap: 0.6%; height: 62vh; }
 .story .col { flex: 1; height: 100%; display: flex; flex-direction: column; justify-content: flex-end; align-items: stretch; }
@@ -261,4 +288,6 @@
 @media (prefers-reduced-motion: reduce) {
   .story .rv, .story .dot, .story .col-stack, .story .race-bar, .story .line path, .story .line circle, .story .col-bar { transition: none !important; }
   .story .cue span::after { animation: none; }
+  .story .wm-insert, .story .wm-insert .wm-small { transition: none !important; }
+  .story .wm-caret::after { animation: none !important; }
 }

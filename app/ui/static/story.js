@@ -65,6 +65,10 @@
   const showStep = (s, idx) => {
     const step = s.steps[idx];
     s.steps.forEach((el, i) => { el.classList.toggle("on", i <= idx); el.classList.toggle("now", i === idx); });
+    // Elements grouped under a step (China's years by phase) light up with it.
+    s.sec.querySelectorAll("[data-at]").forEach((el) => {
+      el.classList.toggle("on", +el.dataset.at <= idx); el.classList.toggle("now", +el.dataset.at === idx);
+    });
     if (s.val && step.dataset.val) s.val.textContent = step.dataset.val;
     if (s.year && step.dataset.year) s.year.textContent = step.dataset.year;
     if (s.name && step.dataset.name) s.name.textContent = step.dataset.name;
