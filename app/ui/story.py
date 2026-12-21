@@ -6,12 +6,11 @@ true after a data refresh. The page is one HTML block with its own CSS and JS
 which st.html gives with unsafe_allow_javascript=True. The JS is ours, never user input.
 """
 
+import base64
+import math
 from dataclasses import dataclass
 from html import escape
 from pathlib import Path
-
-import base64
-import math
 
 import pandas as pd
 
