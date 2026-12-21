@@ -19,7 +19,7 @@ LOGO_DATA_URI = "data:image/svg+xml;base64," + base64.b64encode(LOGO_SVG.read_by
 
 # "שביל רכבי ישראל" with a small, light "רכבי": at a glance it reads "שביל ישראל"
 # (the Israel National Trail, whose marker colours this palette echoes).
-WORDMARK = '<span class="wordmark">שביל <span class="wm-small">רכבי</span> ישראל</span>'
+WORDMARK = '<span class="wordmark">שביל <span class="wm-add">רכבי</span> ישראל</span>'
 
 CREAM = "#f5ecc2"
 ORANGE = "#f99d1b"
@@ -88,7 +88,7 @@ button[data-variant="pills"] p, [data-testid="stExpander"] summary p {{
 .brand {{ display: flex; align-items: center; gap: 0.6rem; color: var(--teal); white-space: nowrap; }}
 .brand-mark {{ width: 34px; height: 34px; display: block; }}
 .wordmark {{ font-size: 1.3rem; font-weight: 800; letter-spacing: -0.02em; color: var(--teal); }}
-.wm-small {{ font-size: 0.62em; font-weight: 400; color: rgba(6, 79, 110, 0.55); letter-spacing: 0; }}
+.wm-add {{ color: var(--deep-orange); }}
 
 /* Navigation: an Apple-style segmented control (also used for the table picker). */
 .st-key-nav [role="radiogroup"], .st-key-table_choice [role="radiogroup"] {{

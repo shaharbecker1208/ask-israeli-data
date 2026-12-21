@@ -23,7 +23,7 @@ layer, a read-only SQL guard, an accuracy eval set and a right-to-left Hebrew UI
   Tesla model is most common?". A single number becomes a headline figure, a ranking a bar chart,
   everything else a table, and every answer can be downloaded as CSV.
 - **Always shows the SQL** that produced the answer, so it can be checked rather than trusted.
-- **For developers**: a table browser with the column docs the model reads, and a SQL editor.
+- **For developers**: a table browser with the column docs the model reads, and a SQL editor. It is being redesigned, so for now it shows only locally (`SHOW_DEV_PAGE=true` in `.env`).
 
 | Pinned while you scroll | One idea per screen | Ask anything |
 |---|---|---|

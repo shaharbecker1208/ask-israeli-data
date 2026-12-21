@@ -121,8 +121,8 @@ def _n(value: float) -> str:
 def _hero(f: Facts) -> str:
     return f"""
 <section class="hero">
-  <div class="hero-brand rv"><span class="wordmark">שביל <span class="wm-caret" aria-hidden="true"></span><span
-    class="wm-insert"><span class="wm-small">רכבי</span></span>ישראל</span></div>
+  <div class="hero-brand rv"><span class="wordmark">שביל <span class="wm-insert"><span
+      class="wm-clip"><span class="wm-add">רכבי</span></span></span>ישראל</span></div>
   <h1 class="hero-number rv">{_n(f.vehicles)}</h1>
   <p class="hero-lead rv">רכבים על הכביש בישראל. כל אחד מהם רשום במאגר פתוח,
   ויחד הם מספרים סיפור.</p>
@@ -136,74 +136,92 @@ def _hero(f: Facts) -> str:
 
 
 # The climb of Chinese cars, in phases: (lowest share that starts the phase, its name).
+# Pinned charts step through a few phases instead of one year per scroll. Each list
+# holds (threshold, name); a year enters a phase once its value passes the threshold.
 CHINA_PHASES = [(0, "כמעט ולא קיימים"), (1, "הצעדים הראשונים"), (10, "ההמראה"), (25, "ההשתלטות")]
+# Share of new cars with a regular engine (falling).
+MIX_PHASES = [(100, "עידן המנוע הרגיל"), (80, "ההיברידיות נכנסות"), (60, "החשמליות מצטרפות"),
+              (45, "המנוע הרגיל במיעוט")]
+# Grams of CO2 below the first year (rising).
+CO2_PHASES = [(0, "נקודת המוצא"), (5, "ירידה מתונה"), (15, "הצלילה")]
 
 
-def _china_phases(rows: pd.DataFrame) -> list[int]:
-    """The phase of each year. Uses the running maximum, so a dip year stays in its phase."""
-    phases, top = [], 0.0
-    for pct in rows.pct:
-        top = max(top, pct)
-        phases.append(max(i for i, (start, _) in enumerate(CHINA_PHASES) if top >= start))
-    return phases
+def _phases(values, phases: list, falling: bool = False) -> list[int]:
+    """The phase of each value. Uses the running best, so a dip year stays in its phase."""
+    out, best = [], None
+    for v in values:
+        best = v if best is None else (min(best, v) if falling else max(best, v))
+        out.append(max(i for i, (cut, _) in enumerate(phases) if (best <= cut if falling else best >= cut)))
+    return out
+
+
+def _phase_steps(years: list[int], shown: list[str], phase_of: list[int], phases: list,
+                 extra=lambda last: "") -> tuple[list[int], str]:
+    """The scroll step of each year, and one hidden step element per phase that
+    carries what the ticker shows: the phase's last value and "years · name"."""
+    used = sorted(set(phase_of))
+    at = [used.index(ph) for ph in phase_of]
+    steps = []
+    for phase in used:
+        idx = [i for i, ph in enumerate(phase_of) if ph == phase]
+        y0, y1 = years[idx[0]], years[idx[-1]]
+        span = f"{y0}–{y1}" if y0 != y1 else f"{y0}"
+        steps.append(f'<li data-step data-year="{y1}" data-val="{shown[idx[-1]]}" '
+                     f'data-name="{span} · {phases[phase][1]}"{extra(idx[-1])}></li>')
+    return at, "".join(steps)
 
 
 def _china(f: Facts) -> str:
     rows = f.china_by_year
     first, last = rows.iloc[0], rows.iloc[-1]
     peak = max(rows.pct.max(), 1)
-    phase_of = _china_phases(rows)
-    used = sorted(set(phase_of))
-    at = {phase: i for i, phase in enumerate(used)}  # scroll step of each phase
+    years = [int(y) for y in rows.year]
+    at, steps = _phase_steps(years, [f"{p}%" for p in rows.pct], _phases(rows.pct, CHINA_PHASES), CHINA_PHASES)
     bars = "".join(
-        f'<div class="col" data-at="{at[ph]}">'
+        f'<div class="col" data-at="{a}">'
         f'<div class="col-bar" style="--h:{r.pct / peak:.3f}"></div>'
         f'<div class="col-year">{str(int(r.year))[2:]}\'</div></div>'
-        for r, ph in zip(rows.itertuples(), phase_of, strict=True)
+        for r, a in zip(rows.itertuples(), at, strict=True)
     )
-    steps = []
-    for phase in used:
-        years = rows[[ph == phase for ph in phase_of]]
-        y0, y1 = int(years.year.iloc[0]), int(years.year.iloc[-1])
-        span = f"{y0}–{y1}" if y0 != y1 else f"{y0}"
-        steps.append(f'<li data-step data-year="{y1}" data-val="{years.pct.iloc[-1]}%" '
-                     f'data-name="{span} · {CHINA_PHASES[phase][1]}"></li>')
-    first_step = rows[[ph == used[0] for ph in phase_of]]
+    first_i = at.count(0) - 1  # the last year of the first phase (phases only move forward)
     return f"""
-<section class="chapter scrolly" data-kind="cols" style="--steps:{len(used)}; --step-h:38vh">
+<section class="chapter scrolly" data-kind="cols" style="--steps:{max(at) + 1}; --step-h:38vh">
   <div class="sticky">
     <div class="copy">
       <h2>הדרקון<br>נכנס לחניה.</h2>
       <div class="t-phase"><span class="t-name"></span></div>
-      <div class="ticker"><span class="t-pct">{first_step.pct.iloc[-1]}%</span>
+      <div class="ticker"><span class="t-pct">{rows.pct.iloc[first_i]}%</span>
         <span class="t-label">מהרכבים משנת
-          <span class="t-year">{int(first_step.year.iloc[-1])}</span> יוצרו בסין</span></div>
+          <span class="t-year">{years[first_i]}</span> יוצרו בסין</span></div>
       <p>ב-{int(first.year)} זה היה {first.pct}%. ב-{int(last.year)} כבר {last.pct}%.
       המותג הסיני הנפוץ של {int(last.year)} הוא <b>{escape(f.china_brand)}</b>, עם {_n(f.china_brand_cars)} רכבים,
       והרכב הראשון שלו כאן הוא משנת {f.china_brand_since}.</p>
     </div>
     <div class="viz cols" role="img" aria-label="אחוז הרכבים מתוצרת סין לפי שנת ייצור">{bars}</div>
-    <ol class="steps" hidden>{"".join(steps)}</ol>
+    <ol class="steps" hidden>{steps}</ol>
   </div>
 </section>"""
 
 
 def _colors(f: Facts) -> str:
-    # 100 dots, one per percent. Pinned: each scroll step paints the next colour in.
+    # 100 dots, one per percent. Pinned, in two steps: the leading colour, then the rest.
     shares = [round(p) for p in f.colors.pct]
     dots = []
     for rank, share in enumerate(shares):
-        dots += [f'<i class="dot c{rank}" data-rank="{rank}"></i>'] * share
+        dots += [f'<i class="dot c{rank}" data-rank="{min(rank, 1)}"></i>'] * share
     dots += ['<i class="dot rest"></i>'] * max(0, 100 - len(dots))
     legend = "".join(
-        f'<li data-step data-val="{r.pct}%" data-name="{escape(r.color)}">'
-        f'<i class="dot c{i}"></i>{escape(r.color)} <b>{r.pct}%</b></li>'
+        f'<li data-at="{min(i, 1)}"><i class="dot c{i}"></i>{escape(r.color)} <b>{r.pct}%</b></li>'
         for i, r in enumerate(f.colors.itertuples())
     )
-    first = f.colors.iloc[0]
+    first, rest = f.colors.iloc[0], f.colors.iloc[1:]
+    names = list(rest.color)
+    rest_name = escape(", ".join(names[:-1]) + " או " + names[-1] if len(names) > 1 else names[0])
+    steps = (f'<li data-step data-val="{first.pct}%" data-name="{escape(first.color)}"></li>'
+             f'<li data-step data-val="{rest.pct.sum():.1f}%" data-name="{rest_name}"></li>')
     rare = " · ".join(f"{_n(r.n)} ב{escape(r.color)}" for r in f.rare_colors.itertuples())
     return f"""
-<section class="chapter scrolly sc-colors" data-kind="colors" style="--steps:{len(f.colors)}">
+<section class="chapter scrolly sc-colors" data-kind="colors" style="--steps:2; --step-h:40vh">
   <div class="sticky">
     <div class="copy">
       <h2>כמעט כל רכב שני<br>הוא {escape(f.top_color)}.</h2>
@@ -214,6 +232,7 @@ def _colors(f: Facts) -> str:
       ובקצה השני של הפלטה: {rare}.</p>
     </div>
     <div class="viz dots" role="img" aria-label="מאה נקודות, כל אחת אחוז מהרכבים לפי צבע">{"".join(dots)}</div>
+    <ol class="steps" hidden>{steps}</ol>
   </div>
 </section>"""
 
@@ -228,30 +247,35 @@ def _mix(f: Facts) -> str:
         total = part.sum()
         return {kind: 100 * part.get(kind, 0) / total for kind, _ in PROPULSION}
 
+    regular_by_year = [shares(y)[PROPULSION[0][0]] for y in years]
+    at, steps = _phase_steps(years, [f"{v:.0f}%" for v in regular_by_year],
+                             _phases(regular_by_year, MIX_PHASES, falling=True), MIX_PHASES)
     cols = []
-    for year in years:
+    for year, a in zip(years, at, strict=True):
         s = shares(year)
         # column-reverse in CSS stacks the first segment (regular engine) at the bottom.
         segs = "".join(f'<span class="seg s{i}" style="--h:{s[kind]:.2f}%"></span>'
                        for i, (kind, _) in enumerate(PROPULSION))
-        cols.append(f'<div class="col" data-step data-year="{year}" data-val="{s[PROPULSION[0][0]]:.0f}%">'
+        cols.append(f'<div class="col" data-at="{a}">'
                     f'<div class="col-stack">{segs}</div><div class="col-year">{str(year)[2:]}\'</div></div>')
     new = shares(latest)
     legend = "".join(
         f'<li><i class="sw s{i}"></i>{label} <b>{new[kind]:.0f}%</b></li>' for i, (kind, label) in enumerate(PROPULSION)
     )
     regular = new[PROPULSION[0][0]]
-    first = shares(years[0])[PROPULSION[0][0]]
+    first_i = at.count(0) - 1  # the last year of the first phase (phases only move forward)
     return f"""
-<section class="chapter scrolly band" data-kind="cols" style="--steps:{len(years)}; --step-h:13vh">
+<section class="chapter scrolly band" data-kind="cols" style="--steps:{max(at) + 1}; --step-h:38vh">
   <div class="sticky">
     <div class="copy">
       <h2>רק {regular:.0f}% מרכבי {latest}<br>נוסעים על מנוע רגיל.</h2>
-      <div class="ticker"><span class="t-pct">{first:.0f}%</span>
-        <span class="t-label">מרכבי <span class="t-year">{years[0]}</span> עם מנוע רגיל בלבד</span></div>
+      <div class="t-phase"><span class="t-name"></span></div>
+      <div class="ticker"><span class="t-pct">{regular_by_year[first_i]:.0f}%</span>
+        <span class="t-label">מרכבי <span class="t-year">{years[first_i]}</span> עם מנוע רגיל בלבד</span></div>
       <ul class="legend">{legend}</ul>
     </div>
     <div class="viz cols mix-cols" role="img" aria-label="סוג ההנעה של הרכבים לפי שנת ייצור">{"".join(cols)}</div>
+    <ol class="steps" hidden>{steps}</ol>
   </div>
 </section>"""
 
@@ -326,29 +350,34 @@ def _co2(f: Facts) -> str:
     # How far along the line each point sits (0..1), so a scroll step can draw up to it.
     seg = [0.0] + [math.dist(a, b) for a, b in zip(pts, pts[1:], strict=False)]
     cum = [sum(seg[: i + 1]) for i in range(len(seg))]
-    dots = "".join(f'<circle class="pt" data-i="{i}" cx="{x:.1f}" cy="{y:.1f}" r="7"/>' for i, (x, y) in enumerate(pts))
+    years = [int(y) for y in rows.year]
+    at, steps = _phase_steps(years, [str(int(v)) for v in rows.co2],
+                             _phases([first.co2 - v for v in rows.co2], CO2_PHASES), CO2_PHASES,
+                             extra=lambda i: f' data-f="{cum[i] / cum[-1]:.4f}"')
+    # Points and end labels carry their phase's step in data-i.
+    dots = "".join(f'<circle class="pt" data-i="{a}" cx="{x:.1f}" cy="{y:.1f}" r="7"/>'
+                   for a, (x, y) in zip(at, pts, strict=True))
     # Labels only at the ends: the start is there from the first step, the end appears with it.
-    ends = [(0, first, pts[0], "start"), (len(pts) - 1, last, pts[-1], "end")]
+    ends = [(0, first, pts[0], "start"), (at[-1], last, pts[-1], "end")]
     labels = "".join(
         f'<text class="lab {side}" data-i="{i}" x="{x:.1f}" y="{y - 24:.1f}">'
         f'<tspan class="lab-v" x="{x:.1f}">{int(r.co2)}</tspan>'
         f'<tspan class="lab-y" x="{x:.1f}" dy="-2.1em">{int(r.year)}</tspan></text>'
         for i, r, (x, y), side in ends
     )
-    steps = "".join(f'<li data-step data-year="{int(r.year)}" data-val="{int(r.co2)}" data-f="{c / cum[-1]:.4f}"></li>'
-                    for r, c in zip(rows.itertuples(), cum, strict=True))
     # st.html strips inline <svg>, so the markup travels in a data attribute and
     # story.js inserts it (see "Inline SVG" there).
     svg = (f'<svg viewBox="-30 -40 {w + 60} {h + 80}"><path d="{path}" pathLength="1"/>'
            f'{dots}{labels}</svg>')
     return f"""
-<section class="chapter scrolly sc-line" data-kind="line" style="--steps:{len(rows)}">
+<section class="chapter scrolly sc-line" data-kind="line" style="--steps:{max(at) + 1}; --step-h:38vh">
   <div class="sticky">
     <div class="copy">
       <h2>{drop:.0f}% פחות CO₂<br>בתוך {int(last.year - first.year)} שנים.</h2>
-      <div class="ticker"><span class="t-pct">{int(first.co2)}</span>
+      <div class="t-phase"><span class="t-name"></span></div>
+      <div class="ticker"><span class="t-pct">{int(rows.co2.iloc[at.count(0) - 1])}</span>
         <span class="t-label">גרם CO₂ לק"מ, בממוצע לרכב חדש משנת
-          <span class="t-year">{int(first.year)}</span></span></div>
+          <span class="t-year">{years[at.count(0) - 1]}</span></span></div>
       <p class="aside">רכבים חשמליים לא פולטים בכלל, ולכן לא נכללים בממוצע.</p>
     </div>
     <div class="viz line" role="img" aria-label="פליטת CO2 ממוצעת לפי שנת ייצור"

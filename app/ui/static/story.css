@@ -41,31 +41,20 @@
 .story .trailhead li:first-child { font-weight: 700; color: var(--teal); }
 .story .hero-brand { margin-bottom: 1.4rem; }
 .story .hero-brand .wordmark { font-size: clamp(2.2rem, 5vw, 3.6rem); }
-/* The name game: it opens as "שביל ישראל"; a proofreader's caret appears in the gap
-   and "רכבי" is written in, small and quiet, like a correction on a trail sign. */
+/* The name game: it opens as "שביל ישראל". The gap widens and "רכבי" is painted in,
+   right to left like a stroke of trail paint, at full size in the marker's orange. */
 .story .wm-insert {
-  display: inline-block; max-width: 0; overflow: hidden; white-space: nowrap; vertical-align: bottom;
-  transition: max-width 0.9s cubic-bezier(.2,.7,.2,1) 1.5s;
+  display: inline-grid; grid-template-columns: 0fr; vertical-align: bottom;
+  transition: grid-template-columns 0.8s cubic-bezier(.65,0,.35,1) 1s;
 }
-.story .hero-brand.in .wm-insert { max-width: 3.4em; }
-.story .wm-insert .wm-small {
-  display: inline-block; opacity: 0; transform: translateY(-0.5em); margin-inline-end: 0.28em;
-  transition: opacity 0.5s 1.9s, transform 0.7s cubic-bezier(.3,1.4,.5,1) 1.9s;
+.story .hero-brand.in .wm-insert { grid-template-columns: 1fr; }
+.story .wm-clip { min-width: 0; overflow: hidden; white-space: nowrap; }
+.story .wm-add {
+  display: inline-block; padding-inline-end: 0.26em; color: var(--deep-orange);
+  clip-path: inset(0 0 0 100%);
+  transition: clip-path 0.7s cubic-bezier(.65,0,.35,1) 1.55s;
 }
-.story .hero-brand.in .wm-insert .wm-small { opacity: 1; transform: none; }
-.story .wm-caret { position: relative; display: inline-block; width: 0; }
-.story .wm-caret::after {
-  content: ""; position: absolute; top: 0.86em; left: -0.02em; width: 0.2em; height: 0.2em;
-  border-top: 2.5px solid var(--orange); border-left: 2.5px solid var(--orange);
-  opacity: 0; transform: rotate(45deg) scale(0);
-}
-.story .hero-brand.in .wm-caret::after { animation: wm-caret 2.8s cubic-bezier(.2,.7,.2,1) 0.7s forwards; }
-@keyframes wm-caret {
-  0% { opacity: 0; transform: rotate(45deg) scale(0); }
-  18% { opacity: 1; transform: rotate(45deg) scale(1); }
-  70% { opacity: 1; transform: rotate(45deg) scale(1); }
-  100% { opacity: 0; transform: rotate(45deg) scale(1) translate(-0.3em, -0.3em); }
-}
+.story .hero-brand.in .wm-add { clip-path: inset(0 0 0 -0.1em); }
 .story .eyebrow { font-size: 0.95rem; font-weight: 500; color: var(--ink-2); margin-top: 1.6rem; }
 .story .hero-number {
   font-size: clamp(4.2rem, 15vw, 13rem); font-weight: 900; letter-spacing: -0.055em; line-height: 0.9;
@@ -91,7 +80,7 @@
 .story .scrolly .sticky {
   position: sticky; top: 0; height: 100vh; display: grid; grid-template-columns: 1fr 1.1fr; gap: 5vw; align-items: center;
 }
-.story .ticker { display: flex; align-items: baseline; gap: 1rem; flex-wrap: wrap; margin-bottom: 1.6rem; }
+.story .ticker { display: flex; flex-direction: column; align-items: flex-start; gap: 0.5rem; margin-bottom: 1.6rem; }
 .story .t-pct {
   font-size: clamp(3.4rem, 8vw, 6.5rem); font-weight: 900; letter-spacing: -0.05em; line-height: 1;
   direction: ltr; color: var(--teal); min-width: 3.2ch;
@@ -155,6 +144,7 @@
 .story .band p, .story .band .legend li { color: rgba(245, 236, 194, 0.82); }
 .story .band .legend b { color: #fffdf5; }
 .story .band .ticker .t-pct, .story .band .t-year { color: #fffdf5; }
+.story .band .t-phase { color: var(--orange); }
 .story .band .t-label { color: rgba(245, 236, 194, 0.82); }
 .story .band .col-year { color: rgba(245, 236, 194, 0.7); }
 .story .band .col.now .col-year { color: #fffdf5; }
@@ -270,6 +260,5 @@
 
 @media (prefers-reduced-motion: reduce) {
   .story .dot, .story .col-stack, .story .race-bar, .story .line path, .story .line circle, .story .col-bar { transition: none !important; }
-  .story .wm-insert, .story .wm-insert .wm-small { transition: none !important; }
-  .story .wm-caret::after { animation: none !important; }
+  .story .wm-insert, .story .wm-add { transition: none !important; }
 }

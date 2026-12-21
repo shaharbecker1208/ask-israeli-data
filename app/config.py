@@ -38,5 +38,9 @@ MAX_QUESTIONS_PER_SESSION = int(_setting("MAX_QUESTIONS_PER_SESSION", "20"))
 # Questions all visitors together may ask per 10 minutes (a page reload resets the
 # per-session count, so this is what actually caps API usage).
 MAX_QUESTIONS_PER_10_MIN = int(_setting("MAX_QUESTIONS_PER_10_MIN", "60"))
+
+# The developer page is being redesigned: it shows only where this is set (locally),
+# not on the public site.
+SHOW_DEV_PAGE = _setting("SHOW_DEV_PAGE", "false").strip().lower() in ("1", "true", "yes")
 # Longer questions are refused: nobody needs more, and it caps the tokens one request can cost.
 MAX_QUESTION_CHARS = 300

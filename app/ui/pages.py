@@ -10,7 +10,7 @@ import streamlit as st
 
 from app import db, sql_guard
 from app.agent import Answer, ask
-from app.config import MAX_QUESTION_CHARS, MAX_QUESTIONS_PER_10_MIN, MAX_QUESTIONS_PER_SESSION
+from app.config import MAX_QUESTION_CHARS, MAX_QUESTIONS_PER_10_MIN, MAX_QUESTIONS_PER_SESSION, SHOW_DEV_PAGE
 from app.llm import ProviderBusyError, get_llm
 from app.ratelimit import SlidingWindowLimiter
 from app.schema_context import load_docs
@@ -18,7 +18,7 @@ from app.sql_guard import UnsafeSQLError
 from app.ui import story
 from app.ui.charts import bar_chart, choose_visual, format_number, line_chart, rtl_table
 
-PAGES = ["הסיפור", "שאלו", "למפתחים"]
+PAGES = ["הסיפור", "שאלו"] + (["למפתחים"] if SHOW_DEV_PAGE else [])
 ASK_PAGE = PAGES[1]
 
 # Shown on the Ask page before the first question: a real answer, computed from the data
