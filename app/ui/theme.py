@@ -144,7 +144,10 @@ button[data-variant="pills"]:hover, button[data-variant="pills"][aria-checked="t
 /* ---------- Answers ---------- */
 [class*="st-key-answer_"] {{ margin-top: 2.4rem; padding-top: 2rem; border-top: 1px solid var(--hairline); }}
 .answer-q {{ font-size: 1rem; color: var(--text-2); margin-bottom: 0.2rem; }}
-.answer-title {{ font-size: clamp(1.6rem, 3vw, 2.3rem); font-weight: 800; letter-spacing: -0.03em; line-height: 1.15; margin-bottom: 1rem; }}
+.answer-title {{
+  font-size: clamp(1.6rem, 3vw, 2.3rem); font-weight: 800; letter-spacing: -0.03em;
+  line-height: 1.15; margin-bottom: 1rem;
+}}
 .big-number {{
   font-size: clamp(3.6rem, 9vw, 6.5rem); font-weight: 900; letter-spacing: -0.05em; color: var(--teal);
   line-height: 1; margin: 0.4rem 0 0.2rem; display: inline-block; direction: ltr;

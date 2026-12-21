@@ -23,6 +23,7 @@ Portfolio project: code quality, clarity and a great README matter as much as fe
 - Always show the user the generated SQL next to the result
 - Keep an eval set (`evals/questions.yaml`) of questions with expected answers, and a script that reports accuracy
 - Small, focused commits with clear messages
+- Never commit to `main` directly: work on a branch (`feat/`, `fix/`, `data/`, `ci/`, `docs/`) and open a PR; CI (ruff, pytest, dbt compile) must pass before merging
 - Plan before large changes; explain non-obvious code with short comments
 - Keep the README up to date as features land
 

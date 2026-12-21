@@ -101,7 +101,8 @@ def bar_chart(df: pd.DataFrame, label: str, value: str, horizontal: bool = True,
             .encode(
                 x=alt.X(f"{label}:O", title=None, sort=None,
                         axis=alt.Axis(labelAngle=0, labelOverlap=True)),
-                y=alt.Y(value, type="quantitative", axis=alt.Axis(format="~s", title=None, orient="right", tickCount=5)),
+                y=alt.Y(value, type="quantitative",
+                        axis=alt.Axis(format="~s", title=None, orient="right", tickCount=5)),
                 color=color, tooltip=tooltip,
             )
             .properties(height=height or 300)

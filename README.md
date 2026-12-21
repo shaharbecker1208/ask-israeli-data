@@ -131,12 +131,24 @@ python -m ingest.run                                          # download and loa
 dbt build --project-dir dbt_project --profiles-dir dbt_project # build and test the marts
 streamlit run app/streamlit_app.py                             # http://localhost:8501
 python -m evals.run_evals --sleep 4                            # accuracy report
+ruff check . ; pytest                                          # lint and unit tests
 ```
 
 The LLM provider is chosen in one place: `LLM_PROVIDER` in `.env` (`gemini` or `ollama`). With
 Ollama everything runs locally and offline.
 
 Stop the app before re-running the ingest or dbt: DuckDB allows one writing process at a time.
+
+## How changes land
+
+`main` is production: Streamlit Cloud deploys it, and GitHub protects it, so nothing reaches it
+without a pull request.
+
+1. Branch from `main` with a name that says what it is: `feat/…`, `fix/…`, `data/…`, `ci/…`,
+   `docs/…`.
+2. Open a pull request. CI (`.github/workflows/ci.yml`) runs the linter (ruff), the unit tests
+   (SQL guard, database sandbox, chart logic) and compiles every dbt model and test.
+3. Merge when the checks are green; the hosted app redeploys from `main`.
 
 ## Hosted demo
 
@@ -179,7 +191,7 @@ evals/         eval questions with expected answers, runner, results
 - Few-shot examples picked from the eval set for harder questions
 - More datasets: new-car price lists, scrapped vehicles, public transport
 - Scheduled data refresh with GitHub Actions
-- Unit tests for `sql_guard` and the ingest quirks, run in CI
+- Tests for the ingest quirks (encodings, unescaped quotes) with small fixture files
 
 ---
 
